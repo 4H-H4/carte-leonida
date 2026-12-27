@@ -1,0 +1,66 @@
+/* Règles du 100 %. w = poids en %, n = objectif, tot = total, s = durée sur place estimée (secondes),
+   ch = chapitre où ça se débloque, man = compteur saisi à la main. */
+const REQ = [
+  { k: 'story', c: 'Histoire et braquages', t: 'Histoire principale', w: 50, n: 100, man: 1, story: 1, h: 'Règle ton chapitre dans l\'onglet Tracer ou ici. Les 50 % sont complets au générique de fin.' },
+  { k: 'optional', c: 'Histoire et braquages', t: 'Missions facultatives', w: 6, n: 100, man: 1, h: 'Icônes violettes, et noires à lettres roses. Livraisons de Moses et Randy, labos et défis de pêche comptent aussi.' },
+  { k: 'gang', c: 'Histoire et braquages', t: 'Opérations de gangs', w: 3, n: 39, s: 420, h: 'Il faut ramasser tous les objets de valeur clés de chaque lieu.' },
+  { k: 'bank', c: 'Histoire et braquages', t: 'Banques', w: 2, n: 22, s: 240, ch: 3, h: 'Après « Credit Check » (chapitre 3). Caisse et coffre à vider. Une grande banque exige aussi sa chambre forte.' },
+  { k: 'vault', c: 'Histoire et braquages', t: 'Chambres fortes', w: 2, n: 8, ch: 4, from: 'bank', h: 'Dans les 8 grandes banques, après « That\'s Where The Money Is » (chapitre 4). Cocher une grande banque compte aussi sa chambre forte.' },
+  { k: 'payday', c: 'Histoire et braquages', t: 'Payday Loans', w: 2, n: 7, s: 180, ch: 3, h: 'Après « Credit Check » (chapitre 3). Prends l\'argent du guichet et le coffre à l\'arrière.' },
+  { k: 'smash', c: 'Histoire et braquages', t: 'Smash \'n\' Grabs', w: 2, n: 34, tot: 35, s: 180, ch: 2, h: 'Prêteurs sur gages dès le chapitre 2, bijouteries au chapitre 3. Vide aussi le coffre du fond.' },
+  { k: 'store', c: 'Histoire et braquages', t: 'Commerces braqués', w: 2, n: 50, tot: 91, s: 90, h: 'Menace le vendeur, prends la caisse et pars.' },
+  { k: 'narco', c: 'Histoire et braquages', t: 'Stupéfiants revendus', w: 2, n: 100000, man: 1, money: 1, h: 'Se remplit avec les gangs et les flamants à cocaïne.' },
+  { k: 'jewel', c: 'Histoire et braquages', t: 'Bijoux revendus', w: 2, n: 100000, man: 1, money: 1, h: 'Se remplit avec les bijouteries.' },
+  { k: 'bills', c: 'Histoire et braquages', t: 'Billets marqués revendus', w: 2, n: 250000, man: 1, money: 1, h: 'Se remplit avec les banques et les Payday Loans.' },
+  { k: 'cars', c: 'Histoire et braquages', t: 'Véhicules revendus', w: 2, n: 200000, man: 1, money: 1, h: 'La liste de Randy paie le mieux.' },
+  { k: 'kenton', c: 'Exploration', t: 'Épaves de Kenton', w: 1, n: 5, tot: 7, s: 60, sets: 'kenton', h: 'Compte par épave complète. Rapporte ensuite les trésors à Kenton.' },
+  { k: 'card', c: 'Exploration', t: 'Séries de cartes', w: 1, n: 15, tot: 18, s: 40, sets: 'card', h: 'Compte par série complète. Mieux vaut finir le chapitre 3 avant : certaines portes et conteneurs sont fermés.' },
+  { k: 'waink', c: 'Exploration', t: 'Lieux scannés WAiNK', w: 1, n: 100, tot: 108, s: 20, h: 'À pied, scanne avec le téléphone.' },
+  { k: 'underwater', c: 'Exploration', t: 'Découvertes sous-marines', w: 1, n: 33, s: 120, wet: 1, h: 'Prends un bateau et une tenue de plongée.' },
+  { k: 'magazine', c: 'Exploration', t: 'Magazines, livres et comics', w: 1, n: 30, tot: 34, s: 40, h: 'Un seul exemplaire de chaque titre suffit : cocher l\'un retire ses doubles de l\'itinéraire.' },
+  { k: 'meditation', c: 'Exploration', t: 'Méditations', w: 1, n: 15, tot: 18, s: 240, u: 2, h: 'Chaque lieu compte double, une fois avec Jason et une fois avec Lucia.' },
+  { k: 'flamingo', c: 'Exploration', t: 'Flamants à cocaïne', w: 1, n: 100, tot: 125, s: 15, h: 'Bec noir et blanc. Ceux au bec jaune sont de simples décorations.' },
+  { k: 'playlist', c: 'Exploration', t: 'Playlists uniques', w: 1, n: 2, s: 25, sets: 'playlist', h: 'Scanne toutes les affiches de chaque playlist.' },
+  { k: 'style', c: 'Exploration', t: 'Styles découverts', w: 1, n: 70, tot: 79, s: 45, h: 'Magazines de coiffure et de tatouage, montres de luxe. Certaines montres de la carte peuvent être des doubles.' },
+  { k: 'race', c: 'Activités', t: 'Courses gagnées', w: 1, n: 30, tot: 40, s: 240 },
+  { k: 'medal', c: 'Activités', t: 'Défis de course en or', w: 1, n: 10, tot: 13, s: 200, h: 'Seule la médaille d\'or compte.' },
+  { k: 'range', c: 'Activités', t: 'Médailles d\'or de tir', w: 1, n: 42, man: 1, s: 600, h: 'Deux stands, Griffin et Rodgers Ranch. Saisis ici tes médailles d\'or.' },
+  { k: 'game', c: 'Activités', t: 'Jeux vidéo joués', w: 1, n: 4, man: 1, s: 60, one: 1, h: 'Trois sur la console de la planque, et « Bang For Your Buck » sur une borne d\'arcade. Les lancer suffit.' },
+  { k: 'pool', c: 'Activités', t: 'Adversaires de billard', w: 1, n: 5, tot: 7, s: 360 },
+  { k: 'golf', c: 'Activités', t: 'Mini-golfs joués', w: 1, n: 2, tot: 3, s: 480 },
+  { k: 'hoop', c: 'Activités', t: 'Paniers de basket', w: 1, n: 90, tot: 100, s: 35 },
+  { k: 'drone', c: 'Activités', t: 'Contre-la-montre en drone', w: 1, n: 42, s: 150, h: 'Trois par lieu. Bats le temps des deux premiers pour ouvrir le troisième, qu\'il suffit de finir.' },
+  { k: 'stunt', c: 'Activités', t: 'Cascades', w: 1, n: 300, tot: 397, s: 25, h: 'Sauts, passages sous les ponts, vols entre immeubles et BASE jumps. Les ponts sont les plus rapides, en hélico.' },
+  { k: 'challenge', c: 'Activités', t: 'Défis', w: 1, n: 70, tot: 80, man: 1, h: 'Menu Progression, puis Défis. À garder pour la fin : beaucoup se font tout seuls.' },
+  { k: 'bret', c: 'Activités', t: 'Listes de chasse de Bret', w: 1, n: 15, s: 900, ch: 2, h: 'Avec Jason seulement. Zones approximatives : Bret marque les vraies zones dans le jeu.' },
+  { k: 'vehicle', c: 'Découverte', t: 'Modèles de véhicules scannés', w: 1, n: 200, tot: 277, man: 1, h: 'Scanne le trafic dès le début. Les véhicules remarquables de la carte ne comptent pas ici.' },
+  { k: 'weapon', c: 'Découverte', t: 'Armes standard', w: 1, n: 50, tot: 66, man: 1, h: 'Tenir une arme une fois suffit. Tu peux les acheter chez Ammu-Nation.' },
+  { k: 'animal', c: 'Découverte', t: 'Animaux étudiés', w: 1, n: 100, tot: 255, man: 1, h: 'Aux jumelles, sans les chasser. Chaque race de chien et de chat compte.' },
+];
+const CARDSETS = { 'Vice City Flamingos': 24, 'Vice City Narcos': 24, 'Vice City Manatees': 24, 'Vice City Club De Futbol': 30, 'Liberty City Swingers': 24, 'Liberty City Penetrators': 24, 'Liberty City Wrath': 24, 'Los Santos Corkers': 24, 'Los Santos Panic': 24, 'Los Santos Pounders': 24, 'Backyard Wrestling': 12, 'Americas Next Top Hooker': 24, 'Delights': 18, 'Jack Of Hearts': 36, 'Nine1nine': 36, 'Legends Of Ratface': 36, 'Right Wing': 36, 'Ed Comics': 36 };
+// types de lieux : nom, couleur, groupe
+const KIND = {
+  gang: ['Opérations de gangs', '#c8324a', 'Braquages'], bank: ['Banques', '#b8860b', 'Braquages'], payday: ['Payday Loans', '#a8622a', 'Braquages'],
+  smash: ['Smash \'n\' Grabs', '#e07b1a', 'Braquages'], store: ['Commerces', '#3d8fb5', 'Braquages'],
+  card: ['Cartes', '#d99a00', 'Objets du 100 %'], flamingo: ['Flamants à cocaïne', '#ef5f9a', 'Objets du 100 %'], waink: ['Scans WAiNK', '#3f9e52', 'Objets du 100 %'],
+  magazine: ['Magazines et styles', '#9252c7', 'Objets du 100 %'], bookswap: ['Échanges de livres', '#7a3fbe', 'Objets du 100 %'], watch: ['Montres de luxe', '#6f7f8f', 'Objets du 100 %'],
+  playlist: ['Playlists uniques', '#d2583c', 'Objets du 100 %'], underwater: ['Découvertes sous-marines', '#1f7fd0', 'Objets du 100 %'], treasure: ['Trésors de Kenton', '#b98200', 'Objets du 100 %'],
+  hoop: ['Paniers de basket', '#ee7a12', 'Activités'], meditation: ['Méditations', '#2aa5c4', 'Activités'], race: ['Courses', '#0e9f7c', 'Activités'], medal: ['Défis de course', '#0b7f86', 'Activités'],
+  drone: ['Courses de drones', '#4b8fb8', 'Activités'], range: ['Stands de tir', '#6b7480', 'Activités'], arcade: ['Bornes d\'arcade', '#7d74d8', 'Activités'], pool: ['Billard', '#2f7d5b', 'Activités'], golf: ['Mini-golfs', '#5b9a3c', 'Activités'], bret: ['Chasses de Bret', '#6d8a4c', 'Activités'],
+  stunt: ['Sauts', '#dd3a5e', 'Cascades'], bridge: ['Sous les ponts', '#4361d8', 'Cascades'], knife: ['Entre les immeubles', '#3b7fe0', 'Cascades'], basejump: ['BASE jumps', '#5a55d6', 'Cascades'],
+  safehouse: ['Planques et garages', '#c79a00', 'Pratique'], fence: ['Receleurs et Pay \'n\' Spray', '#7f6f80', 'Pratique'], ammu: ['Ammu-Nation', '#a33b3b', 'Pratique'], heli: ['Héliports et aéroports', '#2b7fa8', 'Pratique'], marina: ['Marinas', '#2b8fa0', 'Pratique'],
+  package: ['Colis cachés', '#d98a00', 'Hors 100 %'], meteorite: ['Météorites', '#a3218f', 'Hors 100 %'], loot: ['Coffres jaunes', '#c9a800', 'Hors 100 %'], safe: ['Coffres-forts', '#a88516', 'Hors 100 %'], scoop: ['Conteneurs SCOOP', '#e07400', 'Hors 100 %'],
+  towatm: ['DAB remorquables', '#1f9e92', 'Hors 100 %'], doubloon: ['Doublons', '#b07f4a', 'Hors 100 %'], streetart: ['Street art Ahol', '#0a9f80', 'Hors 100 %'], mural: ['Fresques 1010', '#e04f7c', 'Hors 100 %'], bottle: ['Messages en bouteille', '#2d9fc0', 'Hors 100 %'],
+  clothing: ['Vêtements', '#d86c6a', 'Hors 100 %'], weapon: ['Armes', '#6c7a89', 'Hors 100 %'], vehicle: ['Véhicules remarquables', '#d21f72', 'Hors 100 %'], kittylab: ['Labos Kitty Litter', '#a04fd0', 'Hors 100 %'], easteregg: ['Easter eggs', '#6fa045', 'Hors 100 %'], fishing: ['Pêche', '#0f93b5', 'Hors 100 %'], mission: ['Missions secondaires', '#8a5bd0', 'Hors 100 %'],
+};
+const STOP = { bridge: 10, knife: 12, stunt: 45, basejump: 90, bookswap: 30 };
+const AIRONLY = { bridge: 1, knife: 1 };
+const PRESET = [
+  ['Le plus rentable', null],
+  ['Braquages', ['gang', 'bank', 'payday', 'smash', 'store']],
+  ['Objets', ['card', 'waink', 'magazine', 'flamingo', 'playlist', 'style', 'kenton', 'underwater']],
+  ['Activités', ['race', 'medal', 'range', 'game', 'pool', 'golf', 'hoop', 'drone', 'meditation', 'bret']],
+  ['Cascades', ['stunt']],
+];
+// lieux limités à certains chapitres : [premier, dernier]
+const WINDOW = { 'gang-operation-012': [5, 6], 'gang-operation-013': [5, 6], 'magazine-008': [1, 3], 'mini-golf-001': [1, 5], 'card-delights-002': [1, 2], 'magazine-040': [1, 1], 'magazine-041': [1, 1], 'meditation-002': [1, 1], 'waink-curiosity-039': [2, 6], 'magazine-056': [1, 3], 'magazine-057': [1, 3], 'magazine-058': [1, 1], 'magazine-116': [5, 6], 'easter-egg-199': [9, 9] };

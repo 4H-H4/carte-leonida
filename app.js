@@ -1,0 +1,610 @@
+{
+'use strict';
+const $ = id => document.getElementById(id), now = () => Date.now();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const ico = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k] || ICON.pin}</svg>`;
+const nf = n => Math.round(n).toLocaleString('fr-FR');
+const dur = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
+const dist = m => m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(m < 1e4 ? 1 : 0).replace('.', ',') + ' km';
+const wide = () => matchMedia('(min-width:860px)').matches;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const RQ = Object.fromEntries(REQ.map(r => [r.k, r]));
+const CH = [['', 'Indique où tu en es', 0], ['1', 'Chapitre 1', 0], ['2', 'Chapitre 2', 23], ['3', 'Chapitre 3', 39], ['4', 'Chapitre 4', 67], ['5', 'Chapitre 5', 92], ['6', 'Histoire terminée', 100]];
+
+/* ---------- état : f = lieux cochés {id: ±date}, m = saisies {clé: [valeur, date]} ----------
+   Ces clés et ces identifiants ne doivent pas changer : ils portent la progression enregistrée. */
+const KEY = 'leonida100.v1';
+const S = { f: {}, m: {} };
+try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.assign(S.f, o.f); Object.assign(S.m, o.m); } catch (e) {}
+const has = id => S.f[id] > 0;
+const val = (k, d) => S.m[k] ? S.m[k][0] : d;
+const localSave = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+let dirtyF = {}, dirtyM = {}, pushT = 0;
+function setVal(k, v) { S.m[k] = [v, now()]; dirtyM[k] = 1; localSave(); later(); }
+function setFound(id, on) { S.f[id] = on ? now() : -now(); dirtyF[id] = 1; localSave(); later(); }
+const later = () => { clearTimeout(pushT); pushT = setTimeout(push, 900); };
+
+/* synchronisation privée entre appareils ; sans elle, tout reste enregistré dans le navigateur */
+let col = null, busy = false, exist = {}, sync = 'local';
+async function push() {
+  if (!col || busy) return;
+  busy = true;
+  const F = dirtyF, M = dirtyM; dirtyF = {}; dirtyM = {};
+  try {
+    const parts = {};
+    for (const id in F) { const d = 'f-' + id.replace(/-?\d+$/, '').slice(0, 60); (parts[d] = parts[d] || {})[id] = S.f[id]; }
+    if (Object.keys(M).length) { parts.m = {}; for (const k in M) parts.m[k] = S.m[k]; }
+    for (const d in parts) {
+      if (exist[d]) await col.doc(d).update({ v: parts[d] });
+      else { await col.doc(d).set({ v: parts[d] }); exist[d] = 1; }
+    }
+    sync = 'ok';
+  } catch (e) {
+    Object.assign(dirtyF, F, dirtyF); Object.assign(dirtyM, M, dirtyM); sync = 'wait'; setTimeout(push, 15000);
+  }
+  busy = false; showSync();
+  if (sync === 'ok' && (Object.keys(dirtyF).length || Object.keys(dirtyM).length)) later();
+}
+function merge(docs) {
+  let ch = false;
+  const seen = {};
+  for (const d of docs) {
+    exist[d.id] = 1;
+    const v = (d.data() || {}).v || {};
+    for (const k in v) {
+      seen[k] = 1;
+      if (d.id === 'm') { if (Array.isArray(v[k]) && (!S.m[k] || S.m[k][1] < v[k][1])) { S.m[k] = [v[k][0], +v[k][1] || 0]; ch = true; } }
+      else if (typeof v[k] === 'number' && Math.abs(v[k]) > Math.abs(S.f[k] || 0)) { S.f[k] = v[k]; ch = true; }
+    }
+  }
+  return [ch, seen];
+}
+async function connect() {
+  try {
+    if (!window.claude || !claude.use) return;
+    const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+    const id = db && user && await user.id();
+    if (!id) return;
+    const c = db.collection('data/users/' + id);
+    let first = true;
+    c.onSnapshot(s => {
+      const [ch, seen] = merge(s.docs);
+      if (ch) { localSave(); refresh(); if (seen.route && val('route')) restoreRoute(); }
+      if (first && !s.metadata.fromCache) {
+        first = false; col = c; sync = 'ok';
+        for (const k in S.f) if (!seen[k]) dirtyF[k] = 1;
+        for (const k in S.m) if (!seen[k]) dirtyM[k] = 1;
+        push(); showSync();
+      }
+    }, () => { col = null; sync = 'local'; showSync(); });
+  } catch (e) {}
+}
+/* site autonome (hors Claude) : la progression reste sur l'appareil, et l'icône d'accueil a son propre stockage */
+const SOLO = !!document.querySelector('link[rel=manifest]');
+const inApp = navigator.standalone === true || matchMedia('(display-mode:standalone)').matches;
+const iosTab = SOLO && !inApp && /iPhone|iPad/.test(navigator.userAgent);
+const addTip = () => iosTab && !Object.keys(S.f).length && !conf('tip', 0) ? `<div class="tip"><p><b>Avant de cocher quoi que ce soit</b>, ajoute la carte à ton écran d'accueil : bouton Partager de Safari, puis « Sur l'écran d'accueil ». Ouvre-la ensuite toujours par cette icône, car c'est là que ta progression sera gardée.</p><button type="button" class="btn wide" id="tipx">Rester dans Safari</button></div>` : '';
+const showSync = () => { const e = $('sync'); if (e) e.textContent = sync === 'ok' ? 'Enregistré et synchronisé entre tes appareils.' : sync === 'wait' ? 'Enregistré ici. Synchronisation en attente.' : SOLO ? 'Enregistré sur cet appareil seulement. Copie un code de sauvegarde de temps en temps, dans Notes par exemple.' : 'Enregistré dans ce navigateur.'; };
+
+/* ---------- lieux et progression ---------- */
+let PINS = [], BY = {}, REQP = {}, SETP = {};
+function index(rows) {
+  PINS = rows.map((r, i) => ({ i, id: r[0], k: r[1], x: r[2], y: r[3], n: r[4], d: r[5], r: r[6], g: r[7], fl: r[8] })).filter(p => KIND[p.k]);
+  PINS.forEach((p, i) => {
+    p.i = i; BY[p.id] = p;
+    if (p.r) (REQP[p.r] = REQP[p.r] || []).push(p);
+    let s = null;
+    if (p.r === 'card') s = p.g.split('|')[0]; else if (p.r === 'kenton') s = p.g.slice(2); else if (p.r === 'playlist') s = p.n.replace(/ \d$/, '');
+    if (s) { p.set = s; const o = (SETP[p.r] = SETP[p.r] || {}); (o[s] = o[s] || []).push(p); }
+    if (p.r === 'kenton' || p.r === 'playlist') p.g = '';
+  });
+}
+let GF = {}; // groupes déjà trouvés
+function setInfo(r, s) {
+  const ps = SETP[r][s] || [], u = new Set(), f = new Set();
+  for (const p of ps) { const g = p.g || p.id; u.add(g); if (has(p.id)) f.add(g); }
+  const tot = r === 'card' ? CARDSETS[s] : u.size;
+  const man = !!val('set:' + r + ':' + s, 0);
+  return { s, got: man ? tot : Math.min(f.size, tot), tot, ok: man || f.size >= tot, man, map: u.size };
+}
+const setsOf = r => Object.keys(r === 'card' ? CARDSETS : SETP[r] || {}).map(s => setInfo(r, s));
+function auto(q) {
+  if (q.story) return CH.find(c => c[0] === String(val('ch', '')))[2];
+  if (q.man) return 0;
+  if (q.sets) return setsOf(q.k).filter(s => s.ok).length;
+  if (q.from) return Math.min(q.n, (REQP[q.from] || []).filter(p => p.fl & 1 && has(p.id)).length);
+  const u = new Set(); for (const p of REQP[q.k] || []) if (has(p.id)) u.add(p.g || p.id);
+  return u.size * (q.u || 1);
+}
+const max = q => q.tot || q.n;
+const count = q => Math.max(0, Math.min(q.money ? 1e9 : max(q), auto(q) + (q.story ? 0 : +val('x:' + q.k, 0) || 0)));
+const setCount = (q, n) => setVal('x:' + q.k, Math.max(0, Math.min(q.money ? 1e9 : max(q), n)) - auto(q));
+let CNT = {}, TOTAL = 0;
+function compute() {
+  GF = {}; for (const p of PINS) if (p.g && has(p.id)) GF[p.g] = 1;
+  TOTAL = 0;
+  for (const q of REQ) { CNT[q.k] = count(q); TOTAL += q.w * Math.min(1, CNT[q.k] / q.n); }
+}
+const pc = v => v >= 99.95 && v < 100 ? '99,9' : v.toFixed(v >= 100 ? 0 : 1).replace('.', ',');
+
+/* ---------- candidats pour l'itinéraire ---------- */
+const conf = (k, d) => val('c:' + k, d);
+function candidates(keys, mode) {
+  const ch = +val('ch', 0), C = [], Q = {}, note = new Set();
+  for (const k of keys) {
+    const q = RQ[k]; let left = q.n - CNT[k]; if (left <= 0) continue;
+    if (ch && q.ch && ch < q.ch) { note.add(q.t); continue; }
+    let ps = (REQP[k] || []).filter(p => !has(p.id) && !(p.g && GF[p.g]));
+    let v = q.w / q.n;
+    if (k === 'smash' && ch && ch < 3) ps = ps.filter(p => !(p.fl & 2));
+    ps = ps.filter(p => { const w = WINDOW[p.id]; return !w || (ch ? ch >= w[0] && ch <= w[1] : w[1] === 6); });
+    if (k === 'range') { ps = ps.filter(p => p.id === 'shooting-range-004' || p.id === 'shooting-range-014'); left = 2; v = .5; }
+    if (k === 'game') { if ((REQP.game || []).some(p => has(p.id))) continue; left = 1; v = .25; }
+    if (q.sets) {
+      const ok = setsOf(k).filter(s => !s.ok && s.map >= Math.min(s.tot, s.got + 1)).map(s => ({ ...s, miss: s.tot - s.got + Math.max(0, s.tot - s.map) * 40 })).sort((a, b) => a.miss - b.miss).slice(0, left);
+      const keep = Object.fromEntries(ok.map(s => [s.s, s]));
+      ps = ps.filter(p => keep[p.set]);
+      for (const p of ps) { const s = keep[p.set], qq = k + ':' + p.set; Q[qq] = s.tot - s.got; C.push(cand(p, q, qq, q.w / q.n / s.tot, 1)); }
+      continue;
+    }
+    if (mode !== 'air') ps = ps.filter(p => !AIRONLY[p.k]);
+    Q[k] = left;
+    for (const p of ps) C.push(cand(p, q, k, v * (q.u || 1), q.u || 1));
+  }
+  return { C, Q, note: [...note] };
+}
+const stay = p => STOP[p.k] || (p.k === 'bank' && p.fl & 1 ? 420 : (RQ[p.r] || {}).s || 30);
+const cand = (p, q, qk, v, w) => ({ id: p.id, x: p.x, y: p.y, s: stay(p), v: p.k === 'bank' && p.fl & 1 && CNT.vault < 8 ? v + .25 : v, q: qk, w, g: p.g, wet: q.wet || p.k === 'treasure' });
+
+/* ---------- calcul dans un worker, sinon dans la page ---------- */
+let worker = null, jobs = {}, jobN = 0, roadsData = null;
+function initRouter(src) {
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    worker.onmessage = e => { const j = jobs[e.data.k]; if (!j) return; if (e.data.f !== undefined) return j.tick && j.tick(e.data.f); delete jobs[e.data.k]; e.data.err ? j.no(new Error(e.data.err)) : j.ok(e.data.r); };
+    worker.onerror = () => { worker = null; const J = jobs; jobs = {}; for (const k in J) here(J[k].q).then(J[k].ok, J[k].no); };
+    worker.postMessage({ roads: roadsData });
+  } catch (e) { worker = null; }
+}
+const here = q => new Promise((ok, no) => setTimeout(() => { try { if (!Router.ready()) Router.load(roadsData); ok(Router.run(q)); } catch (e) { no(e); } }, 30));
+const solve = (q, tick) => worker ? new Promise((ok, no) => { const k = ++jobN; jobs[k] = { ok, no, tick, q }; worker.postMessage({ k, q }); }) : here(q);
+
+/* ---------- itinéraire ---------- */
+let R = null, busyR = false, shown = 60, picking = false, routeN = 0;
+const starts = () => PINS.filter(p => p.k === 'safehouse' && p.id.startsWith('safehouse'));
+function startPoint() {
+  const s = conf('start', 'safehouse-002');
+  if (Array.isArray(s)) return { x: s[0], y: s[1], n: s[2] || 'Point choisi sur la carte' };
+  const p = BY[s] || starts()[0]; return { x: p.x, y: p.y, n: p.n };
+}
+const picked = () => conf('what', null) || REQ.filter(q => REQP[q.k] || q.sets).map(q => q.k);
+async function makeRoute() {
+  if (busyR || !roadsData) return;
+  const st = startPoint(), mode = conf('mode', 'car'), b = conf('time', 3600);
+  const { C, Q, note } = candidates(picked(), mode);
+  if (!C.length) return toast(note.length ? 'Rien d\'accessible à ce chapitre pour ce choix.' : 'Plus rien à faire dans ce choix. Bravo !');
+  busyR = true; const tok = ++routeN; drawRoute();
+  const tick = f => { const e = $('go'); if (e && busyR) e.textContent = 'Calcul en cours, ' + Math.round(f * 100) + ' %'; };
+  try {
+    const r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: b }, tick);
+    if (tok !== routeN) return;
+    if (!r.ids.length) toast('Aucun objectif ne tient dans ce temps depuis ce départ. Essaie une durée plus longue.');
+    else {
+      R = { ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note };
+      shown = 60; $('body').scrollTop = 0; saveRoute(); fitRoute(); if (!wide()) pos('mid');
+    }
+  } catch (e) { toast('Le calcul a échoué. Réessaie avec moins d\'objectifs.'); }
+  busyR = false; refresh();
+}
+const saveRoute = () => setVal('route', R ? { ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip) } : null);
+let routeAt = 0;
+async function restoreRoute() {
+  const v = val('route'), at = S.m.route && S.m.route[1];
+  if (!v || !v.ids || at === routeAt || busyR) return;
+  routeAt = at;
+  if (R && R.ids.join() === v.ids.join() && R.start.join() === v.start.join()) { R.skip = Object.fromEntries((v.skip || []).map(i => [i, 1])); return refresh(); }
+  const ps = v.ids.map(i => BY[i]).filter(Boolean); if (!ps.length) return;
+  const tok = ++routeN;
+  try {
+    const r = await solve({ start: v.start, mode: v.mode, fixed: 1, cand: ps.map(p => ({ id: p.id, x: p.x, y: p.y, wet: p.k === 'underwater' || p.k === 'treasure' })) });
+    if (tok !== routeN) return;
+    R = { ids: r.ids, legs: r.legs, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [] };
+    refresh();
+  } catch (e) {}
+}
+const doneStop = id => has(id) || R.skip[id];
+const nextI = () => R ? R.ids.findIndex(id => !doneStop(id)) : -1;
+
+function drawRoute() {
+  const el = $('t-route');
+  if (!R) {
+    const st = conf('start', 'safehouse-002'), what = conf('what', null), mode = conf('mode', 'car'), time = conf('time', 3600);
+    const list = REQ.filter(q => REQP[q.k] || q.sets), on = new Set(picked());
+    const isP = p => p[1] ? what && p[1].length === what.length && p[1].every(k => what.includes(k)) : !what;
+    const custom = !PRESET.some(isP);
+    el.innerHTML = `${addTip()}<h2>Trace ta session</h2>
+<label class="f" for="start">Point de départ</label>
+<div class="row"><select id="start" class="grow">${Array.isArray(st) ? `<option value="" selected>${esc(st[2] || 'Point choisi sur la carte')}</option>` : ''}${starts().map(p => `<option value="${p.id}"${p.id === st ? ' selected' : ''}>${esc(p.n)}</option>`).join('')}</select>
+<button class="btn sq hot" id="pick" type="button" aria-label="Choisir le départ sur la carte">${ico('pin')}</button></div>
+<div class="f">Temps devant toi</div>
+<div class="seg" data-c="time">${[[1800, '30 min'], [3600, '1 h'], [7200, '2 h'], [14400, '4 h'], [0, 'Tout']].map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${o[0] === time}">${o[1]}</button>`).join('')}</div>
+<div class="f">Déplacement</div>
+<div class="seg" data-c="mode">${[['car', 'Par la route'], ['air', 'En hélico']].map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${o[0] === mode}">${o[1]}</button>`).join('')}</div>
+<div class="f">Objectifs</div>
+<div class="chips" id="presets">${PRESET.map((p, i) => `<button type="button" data-p="${i}" aria-pressed="${!!isP(p)}">${p[0]}</button>`).join('')}</div>
+<details id="fine"${fineOpen || custom ? ' open' : ''}><summary>Choisir un par un (${on.size})</summary><div class="chips">${list.map(q => { const l = Math.max(0, q.n - CNT[q.k]); return `<button type="button" data-q="${q.k}" aria-pressed="${on.has(q.k)}">${esc(q.t)}${l ? ' · ' + nf(l) : ' ✓'}</button>`; }).join('')}</div></details>
+<label class="f" for="ch">Ton avancée dans l'histoire</label>
+<select id="ch">${CH.map(c => `<option value="${c[0]}"${c[0] === String(val('ch', '')) ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>
+${mode === 'car' && on.has('stunt') && what ? '<p class="mute" style="margin-top:10px">Par la route, les passages sous les ponts et entre les immeubles sont laissés de côté. Choisis l\'hélico pour les faire.</p>' : ''}
+<button id="go" type="button" class="btn hot big"${busyR || !roadsData ? ' disabled' : ''}>${busyR ? 'Calcul en cours' : roadsData ? 'Tracer l\'itinéraire' : 'Chargement'}</button>`;
+    return;
+  }
+  const n = nextI(), left = R.ids.map((id, i) => i).filter(i => !doneStop(R.ids[i]));
+  const t = left.reduce((a, i) => a + R.legs[i].t + stay(BY[R.ids[i]]), 0), m = left.reduce((a, i) => a + R.legs[i].m, 0);
+  el.innerHTML = `<h2>${n < 0 ? 'Session terminée' : 'Ton itinéraire'}</h2>
+<div class="sum"><div><b>${R.ids.length - left.length}/${R.ids.length}</b><span>arrêts faits</span></div><div><b>${left.length ? dur(t) : '0 min'}</b><span>restant, estimé</span></div><div><b>${dist(m)}</b><span>${R.mode === 'air' ? 'à vol d\'oiseau' : 'de trajet'}</span></div></div>
+<div class="row"><button class="btn grow" id="redo" type="button">${ico('route')}Repartir d'ici</button><button class="btn grow" id="newr" type="button">Nouveau tracé</button></div>
+${R.note && R.note.length ? `<p class="mute" style="margin-top:10px">Pas encore débloqué à ton chapitre : ${esc(R.note.join(', '))}.</p>` : ''}
+<ol class="stops">${R.ids.slice(0, shown).map((id, i) => { const p = BY[id], l = R.legs[i], k = KIND[p.k]; return `<li class="stop${doneStop(id) ? ' done' : ''}"><button type="button" class="go" data-pin="${id}"><span class="n" style="background:${k[1]}">${i + 1}</span><span><b>${esc(p.n)}</b><small>${esc(k[0])} · ${dist(l.m)}, ${dur(l.t)}</small></span></button><button type="button" class="tick" data-tick="${id}" aria-pressed="${has(id)}" aria-label="Marquer comme fait">${ico('check')}</button></li>`; }).join('')}</ol>
+${R.ids.length > shown ? `<button class="btn big" id="more" type="button">Afficher la suite (${R.ids.length - shown})</button>` : ''}
+<p class="mute" style="margin-top:14px">Durées estimées avec des vitesses moyennes. Les routes viennent d'un tracé de la carte : fie-toi au jeu pour les sens uniques et les échangeurs.</p>`;
+}
+let fineOpen = false;
+function drawNext() {
+  const b = $('nextbar'), i = nextI();
+  if (i < 0) { b.hidden = true; return; }
+  const p = BY[R.ids[i]], l = R.legs[i];
+  b.hidden = false;
+  b.innerHTML = `<button type="button" class="go" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${i + 1}. ${esc(p.n)}</b><small>${dist(l.m)}, ${dur(l.t)}</small></span></button><button type="button" class="btn sq" data-skip="${p.id}" aria-label="Passer cet arrêt">${ico('skip')}</button><button type="button" class="btn hot" data-tick="${p.id}">Fait</button>`;
+}
+
+/* ---------- suivi ---------- */
+let openReq = '';
+function drawTrack() {
+  const el = $('t-track'); if (el.hidden) return;
+  if (el.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const done = REQ.filter(q => CNT[q.k] >= q.n).length; let c = '';
+  el.innerHTML = `<div class="big100"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
+<p class="mute" style="margin-top:10px">Total calculé au prorata de chaque exigence, avec les poids relevés dans le jeu. Le jeu peut arrondir autrement.</p><button type="button" class="btn wide" data-help="*">${ico('help')}Méthodes et astuces</button>` +
+    REQ.map(q => {
+      const n = CNT[q.k], ok = n >= q.n, h = q.c !== c ? `<h3>${c = q.c}</h3>` : '', u = q.money ? ' $' : q.story ? ' %' : '';
+      return `${h}<div class="req${ok ? ' ok' : ''}"><button type="button" data-req="${q.k}" aria-expanded="${openReq === q.k}"><span><b>${esc(q.t)}</b><small>vaut ${q.w} %</small></span><span class="c">${nf(n)}${u} / ${nf(q.n)}${u}</span><span class="bar"><i style="width:${Math.min(100, n / q.n * 100)}%"></i></span></button>${openReq === q.k ? more(q) : ''}</div>`;
+    }).join('') + `<h3>Sauvegarde</h3><p class="mute" id="sync"></p>
+<details id="bk"><summary>Copier ou restaurer ma progression</summary><textarea id="bkt" aria-label="Code de sauvegarde" placeholder="Colle ici un code de sauvegarde"></textarea><div class="row" style="margin-top:8px"><button class="btn grow" type="button" id="bkc">${ico('copy')}Copier</button><button class="btn grow" type="button" id="bkr">Restaurer</button></div></details>
+<p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Icônes Lucide, carte MapLibre.</p>`;
+  showSync();
+}
+/* ---------- aide par activité ---------- */
+const helpKey = k => typeof HELP[k] === 'string' ? HELP[k] : HELP[k] ? k : '';
+const helpOf = p => p.k in KIND && KIND[p.k][2] !== 'Hors 100 %' && helpKey(p.k) || helpKey(p.r);
+const helpBtn = (k, t) => k ? `<button type="button" class="btn${t === 'grow' ? ' wide' : ''}" data-help="${k}">${ico('help')}Comment faire</button>` : '';
+const helpT = k => HELP[k].t || RQ[k].t;
+let helpFrom = null, helpList = false;
+function openHelp(k, back) {
+  const d = $('help'), h = HELP[k], ul = (t, a, tag) => a && a.length ? `<h3>${t}</h3><${tag}>${a.map(x => `<li>${esc(x)}</li>`).join('')}</${tag}>` : '';
+  if (d.hidden) helpFrom = document.activeElement;
+  helpList = k ? !!back : false;
+  const head = t => `<header>${helpList ? `<button type="button" class="btn sq" data-help="*" aria-label="Toutes les aides">${ico('back')}</button>` : ''}<h2 id="helpT" tabindex="-1">${esc(t)}</h2><button type="button" class="btn sq" id="hx" aria-label="Fermer l'aide">${ico('x')}</button></header>`;
+  if (!k) {
+    const row = x => `<button type="button" class="hit" data-help="${x}" data-back="1"><span class="grow"><b>${esc(helpT(x))}</b></span>${ico('next')}</button>`;
+    d.innerHTML = `<div class="in">${head('Méthodes et astuces')}<div class="scroll">${[...new Set(REQ.map(q => q.c))].map(c => `<h3>${c}</h3>` + REQ.filter(q => q.c === c && HELP[q.k]).map(q => row(q.k)).join('') + (c === 'Activités' ? EXTRA.map(row).join('') : '')).join('')}</div></div>`;
+  } else {
+    d.innerHTML = `<div class="in">${head(helpT(k))}<div class="scroll">${ul('Méthode', h.m, 'ol')}${h.c ? `<h3>Commandes</h3><table><thead><tr><th>Action</th><th>PS5</th><th>Xbox</th></tr></thead><tbody>${h.c.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table>` : ''}${ul('Astuces', h.a, 'ul')}<p class="mute src">Résumé de plusieurs guides de joueurs, au 27 décembre 2026. Une mise à jour du jeu peut changer un détail.</p></div></div>`;
+  }
+  d.hidden = false; $('helpT').focus({ preventScroll: true });
+}
+function closeHelp() { $('help').hidden = true; if (helpFrom && helpFrom.isConnected) helpFrom.focus({ preventScroll: true }); }
+
+function more(q) {
+  const n = CNT[q.k], pins = REQP[q.k] || (q.from && REQP[q.from]);
+  let h = `<div class="more">${q.h ? `<p class="mute">${esc(q.h)}</p>` : ''}`;
+  if (q.story) h += `<select id="ch2" aria-label="Ton avancée dans l'histoire">${CH.map(c => `<option value="${c[0]}"${c[0] === String(val('ch', '')) ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>`;
+  else if (q.sets) h += `<div class="sets">${setsOf(q.k).map(s => `<div><span>${esc(s.s)}</span><em>${s.got}/${s.tot}</em><button type="button" class="tick" data-set="${esc(q.k + ':' + s.s)}" aria-pressed="${s.ok}" aria-label="Marquer la série ${esc(s.s)} complète">${ico('check')}</button></div>`).join('')}</div>`;
+  else h += `<div class="step"><button type="button" class="btn sq" data-step="-1" aria-label="Retirer">${ico('minus')}</button><input type="text" inputmode="numeric" id="num" aria-label="${esc(q.t)}" value="${nf(n)}"><button type="button" class="btn sq" data-step="1" aria-label="Ajouter">${ico('plus')}</button></div>${pins && !q.man ? '<p class="mute">Si tu en as déjà fait avant d\'utiliser la carte, règle le total ici.</p>' : ''}`;
+  if (HELP[q.k]) h += `<div class="row helps">${helpBtn(q.k, 'grow')}${q.k === 'optional' ? `<button type="button" class="btn wide" data-help="fishing">${ico('fishing')}Pêche</button>` : ''}</div>`;
+  if (pins) h += `<div class="row"><button type="button" class="btn grow" data-show="${q.k}">Voir sur la carte</button>${n < q.n ? `<button type="button" class="btn grow" data-trace="${q.from || q.k}">Tracer</button>` : ''}</div>`;
+  return h + '</div>';
+}
+
+/* ---------- onglet carte ---------- */
+const layersOn = () => conf('on', null) || Object.keys(KIND).filter(k => !['Hors 100 %', 'Pratique'].includes(KIND[k][2]));
+let query = '', KC = {};
+const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function drawMapTab() {
+  const el = $('t-map'); if (el.hidden) return;
+  if (!$('q')) {
+    el.innerHTML = `<label class="f" for="q" style="margin-top:0">Rechercher</label><input id="q" type="search" autocomplete="off" autocorrect="off" enterkeyhint="search" placeholder="Nom, type, indice"><div id="res"></div>`;
+    $('q').value = query;
+  }
+  const on = new Set(layersOn());
+  if (query.trim().length > 1) {
+    const w = fold(query).split(/\s+/).filter(Boolean), hits = [];
+    for (const p of PINS) { if (!p.s) p.s = fold(p.n + ' ' + KIND[p.k][0] + ' ' + p.d); if (w.every(x => p.s.includes(x))) { hits.push(p); if (hits.length > 60) break; } }
+    $('res').innerHTML = hits.length ? hits.slice(0, 60).map(p => `<button type="button" class="hit" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${esc(p.n)}</b><small>${esc(KIND[p.k][0])}${has(p.id) ? ', fait' : ''}</small></span></button>`).join('') + (hits.length > 60 ? '<p class="mute">Précise ta recherche pour voir la suite.</p>' : '') : '<p class="mute" style="margin-top:12px">Aucun lieu trouvé. Essaie un mot plus court.</p>';
+    return;
+  }
+  let h = `<div class="row" style="margin-top:12px"><button type="button" class="btn grow" id="hidef" aria-pressed="${!!conf('hide', 0)}">${conf('hide', 0) ? 'Montrer les lieux faits' : 'Masquer les lieux faits'}</button></div>`;
+  if (R) h += `<div class="row" style="margin-top:8px"><button type="button" class="btn grow" id="onlyr">${conf('only', 1) ? 'Montrer aussi les autres lieux' : 'Montrer seulement l\'itinéraire'}</button></div>`;
+  for (const g of [...new Set(Object.values(KIND).map(k => k[2]))]) {
+    const ks = Object.keys(KIND).filter(k => KIND[k][2] === g && KC[k]), all = ks.every(k => on.has(k));
+    h += `<div class="gh"><h3>${g}</h3><button type="button" data-g="${esc(g)}">${all ? 'Tout masquer' : 'Tout afficher'}</button></div>` + ks.map(k => { let f = 0; for (const p of KC[k]) if (has(p.id)) f++; return `<button type="button" class="kind" data-k="${k}" aria-pressed="${on.has(k)}"><span class="dot" style="background:${KIND[k][1]}">${ico(k)}</span><span>${esc(KIND[k][0])}</span><em>${f}/${KC[k].length}</em></button>`; }).join('');
+  }
+  $('res').innerHTML = h;
+}
+
+/* ---------- fiche d'un lieu ---------- */
+let sel = null;
+function openPin(id, fly) {
+  const p = BY[id]; if (!p) return;
+  sel = id; drawCard();
+  if (!wide()) pos('peek');
+  if (fly && map) map.easeTo({ center: LL(p.x, p.y), zoom: Math.max(map.getZoom(), 8.4), padding: pad(true), duration: calm ? 0 : 700 });
+  paintSel();
+}
+function drawCard() {
+  const c = $('card'), p = sel && BY[sel];
+  c.hidden = !p; if (!p) return;
+  const k = KIND[p.k], q = RQ[p.r];
+  const tail = q ? (q.w + ' % du jeu avec ' + q.t.toLowerCase()) : p.r === '' && k[2] === 'Pratique' ? '' : 'ne compte pas pour le 100 %';
+  c.innerHTML = `<header><span class="dot" style="background:${k[1]}">${ico(p.k)}</span><div><h2>${esc(p.n)}</h2><small class="mute">${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small></div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
+${p.d ? `<p>${esc(p.d)}</p>` : ''}${tail ? `<p class="mute" style="margin:0">${q ? 'Compte pour : ' + esc(q.t) + ' (' + q.w + ' %)' : 'Ne compte pas pour le 100 %'}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
+<div class="acts">${k[2] !== 'Pratique' ? `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
+}
+const closeCard = () => { sel = null; $('card').hidden = true; paintSel(); };
+
+let toastT = 0, undo = null;
+function toast(t, fn) {
+  undo = fn || null;
+  $('toast').innerHTML = `<span>${esc(t)}</span>${fn ? '<button type="button" id="undo">Annuler</button>' : ''}`;
+  $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, fn ? 5000 : 4000);
+}
+function toggle(id) {
+  const on = !has(id), was = nextI(), p = BY[id];
+  setFound(id, on);
+  if (p.r === 'range' && on) toast('Pense à saisir tes médailles d\'or dans Suivi.', () => { setFound(id, false); refresh(); });
+  else toast(on ? 'Fait : ' + p.n : 'Remis à faire', () => { setFound(id, !on); refresh(); });
+  if (on && sel === id) closeCard();
+  refresh();
+  const n = nextI(); if (R && on && n >= 0 && n !== was && map && !wide()) focusLeg(n);
+  if (R && on && n < 0 && was >= 0) toast('Session terminée. Tu es à ' + pc(TOTAL) + ' %.');
+}
+function focusLeg(i) {
+  const l = R.legs[i].p, b = new maplibregl.LngLatBounds(); for (let j = 0; j < l.length; j += 2) b.extend(LL(l[j], l[j + 1]));
+  map.fitBounds(b, { padding: pad(), maxZoom: 9, duration: calm ? 0 : 700 });
+}
+
+/* ---------- panneau glissant ---------- */
+const sheet = $('sheet'); let P = 'mid';
+const peekH = () => 26 + ($('nextbar').hidden ? 0 : $('nextbar').offsetHeight) + $('tabs').offsetHeight;
+const H = p => p === 'peek' ? peekH() : Math.round(document.body.clientHeight * (p === 'mid' ? .54 : .9));
+function pos(p, still) {
+  P = p; sheet.dataset.pos = p; if (wide()) return;
+  sheet.classList.toggle('anim', !still); document.body.style.setProperty('--h', H(p) + 'px');
+}
+const pad = card => wide() ? { left: 440, top: 70, right: 40, bottom: 40 } : { left: 34, right: 34, top: 76, bottom: Math.min(H(P), document.body.clientHeight * .55) + (card && !$('card').hidden ? $('card').offsetHeight * .6 : 0) + 24 };
+{
+  const g = $('grip'); let y0 = 0, h0 = 0, mv = false, on = false;
+  g.addEventListener('pointerdown', e => { on = true; mv = false; y0 = e.clientY; h0 = sheet.offsetHeight; try { g.setPointerCapture(e.pointerId); } catch (x) {} sheet.classList.remove('anim'); });
+  g.addEventListener('pointermove', e => { if (!on) return; const d = y0 - e.clientY; if (Math.abs(d) > 6) mv = true; if (mv) document.body.style.setProperty('--h', Math.max(peekH(), Math.min(H('full'), h0 + d)) + 'px'); });
+  const end = e => {
+    if (!on) return; on = false; if (!mv) return;
+    const h = sheet.offsetHeight, d = y0 - e.clientY, o = ['peek', 'mid', 'full'];
+    let b = o.reduce((a, p) => Math.abs(H(p) - h) < Math.abs(H(a) - h) ? p : a, 'peek');
+    if (b === P && Math.abs(d) > 40) b = o[Math.max(0, Math.min(2, o.indexOf(P) + (d > 0 ? 1 : -1)))];
+    pos(b);
+  };
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+  g.addEventListener('click', () => { if (mv) { mv = false; return; } pos(P === 'peek' ? 'mid' : P === 'mid' ? 'full' : 'peek'); });
+}
+let tab = 'route'; const scroll = {};
+function go(t) {
+  const same = t === tab && P !== 'peek'; scroll[tab] = $('body').scrollTop; tab = t;
+  for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.t === t);
+  for (const k of ['route', 'track', 'map']) $('t-' + k).hidden = k !== t;
+  closeCard(); refresh(); $('body').scrollTop = scroll[t] || 0;
+  if (same) pos('peek'); else if (P === 'peek') pos('mid');
+}
+addEventListener('resize', () => pos(P, true));
+
+/* ---------- actions ---------- */
+const setConf = (k, v) => setVal('c:' + k, v);
+function setStart(v) { setConf('start', v); picking = false; $('banner').hidden = true; }
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.t) return go(d.t);
+  if (d.help) return d.help === '*' ? openHelp('') : openHelp(d.help, d.back);
+  if (d.tick) return toggle(d.tick);
+  if (d.pin) return openPin(d.pin, true);
+  if (d.skip) { R.skip[d.skip] = 1; saveRoute(); refresh(); const n = nextI(); if (n >= 0 && map) focusLeg(n); return; }
+  if (d.from) { const p = BY[d.from]; setStart([p.x, p.y, p.n]); R = null; saveRoute(); closeCard(); go('route'); pos('mid'); return toast('Départ : ' + p.n); }
+  if (d.c || b.parentElement.dataset.c) { const c = b.parentElement.dataset.c; setConf(c, c === 'time' ? +d.v : d.v); return drawRoute(); }
+  if (d.p) { setConf('what', PRESET[d.p][1]); fineOpen = false; return drawRoute(); }
+  if (d.q) { const s = new Set(picked()); s.has(d.q) ? s.delete(d.q) : s.add(d.q); if (!s.size) return toast('Garde au moins un objectif.'); fineOpen = true; setConf('what', [...s]); return drawRoute(); }
+  if (d.req) { openReq = openReq === d.req ? '' : d.req; return drawTrack(); }
+  if (d.set) { const i = d.set.indexOf(':'), r = d.set.slice(0, i), s = d.set.slice(i + 1), o = setInfo(r, s); if (o.ok && !o.man) return toast('Série complète grâce aux lieux cochés.'); setVal('set:' + d.set, o.man ? 0 : 1); return refresh(); }
+  if (d.step) { const q = RQ[openReq], st = q.money ? 5000 : 1; setCount(q, CNT[q.k] + st * d.step); return refresh(); }
+  if (d.show) { const k = RQ[d.show].from || d.show; setConf('on', [...new Set(REQP[k].map(p => p.k))]); setConf('only', 0); refresh(); pos('peek'); return fitAll(); }
+  if (d.trace) { setConf('what', [d.trace]); if (R) { R = null; saveRoute(); } return go('route'); }
+  if (d.k) { const s = new Set(layersOn()); s.has(d.k) ? s.delete(d.k) : s.add(d.k); setConf('on', [...s]); if (R) setConf('only', 0); return refresh(); }
+  if (d.g) { const s = new Set(layersOn()), ks = Object.keys(KIND).filter(k => KIND[k][2] === d.g && KC[k]), all = ks.every(k => s.has(k)); ks.forEach(k => all ? s.delete(k) : s.add(k)); setConf('on', [...s]); if (R) setConf('only', 0); return refresh(); }
+  switch (b.id) {
+    case 'pct': return go('track');
+    case 'findBtn': go('map'); pos('full'); return $('q').focus();
+    case 'fitBtn': return R ? fitRoute() : fitAll();
+    case 'pick': picking = true; $('banner').hidden = false; closeCard(); return pos('peek');
+    case 'cancelPick': picking = false; $('banner').hidden = true; return pos('mid');
+    case 'go': return makeRoute();
+    case 'more': shown += 100; return drawRoute();
+    case 'newr': R = null; saveRoute(); refresh(); return $('body').scrollTop = 0;
+    case 'redo': { let l = null; R.ids.forEach(i => { if (has(i) && (!l || S.f[i] > S.f[l])) l = i; }); if (l) setStart([BY[l].x, BY[l].y, BY[l].n]); return makeRoute(); }
+    case 'cx': return closeCard();
+    case 'tipx': setConf('tip', 1); return refresh();
+    case 'hx': return closeHelp();
+    case 'undo': { const f = undo; $('toast').hidden = true; return f && f(); }
+    case 'hidef': setConf('hide', conf('hide', 0) ? 0 : 1); return refresh();
+    case 'onlyr': setConf('only', conf('only', 1) ? 0 : 1); return refresh();
+    case 'bkc': { const t = JSON.stringify(S); $('bkt').value = t; const no = () => { $('bkt').select(); toast('Code affiché : copie-le à la main.'); }; return navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('Sauvegarde copiée.'), no) : no(); }
+    case 'bkr': try {
+      const o = JSON.parse($('bkt').value); if (!o || typeof o.f !== 'object' || typeof o.m !== 'object') throw 0;
+      for (const k in o.f) if (typeof o.f[k] === 'number' && o.f[k] > 0 && BY[k]) setFound(k, true);
+      for (const k in o.m) if (Array.isArray(o.m[k]) && k !== 'route') setVal(k, o.m[k][0]);
+      b.focus(); refresh(); return toast('Progression restaurée.');
+    } catch (x) { return toast('Ce code n\'est pas valide. Colle le code entier.'); }
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'start' && t.value) { setConf('start', t.value); refresh(); const p = startPoint(); if (map) map.easeTo({ center: LL(p.x, p.y), padding: pad() }); }
+  if (t.id === 'ch' || t.id === 'ch2') { setVal('ch', t.value); refresh(); }
+  if (t.id === 'num') { const n = parseInt(t.value.replace(/\D/g, ''), 10); if (!isNaN(n)) setCount(RQ[openReq], n); t.blur(); refresh(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && /^(num|q)$/.test(e.target.id)) e.target.blur(); if (e.key === 'Escape') { if (!$('help').hidden) closeHelp(); else if (sel) closeCard(); } });
+document.addEventListener('input', e => { if (e.target.id === 'q') { query = e.target.value; drawMapTab(); } });
+document.addEventListener('toggle', e => { if (e.target.id === 'fine') fineOpen = e.target.open; }, true);
+$('help').addEventListener('click', e => { if (e.target.id === 'help') closeHelp(); });
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+function refresh() {
+  if (!PINS.length) return;
+  compute();
+  $('pct').firstElementChild.textContent = pc(TOTAL) + ' %'; $('pct').querySelector('i').style.width = TOTAL + '%';
+  drawRoute(); drawNext(); drawTrack(); drawMapTab(); if (sel) drawCard();
+  if (P === 'peek') pos('peek', true);
+  paint();
+}
+
+/* ---------- carte ---------- */
+let map = null, ready = false, startM = null;
+const LL = (x, y) => { const mx = .5 + (x / 32 - 512) / 16384, my = .5 + (y / 32 - 512) / 16384; return [mx * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180 / Math.PI]; };
+const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches; };
+const T = () => dark() ? { water: '#0f3341', shallow: '#154453', land: '#2b1c36', sand: '#4a3640', park: '#23393a', urban: '#38264a', paved: '#4a3a5c', building: '#4b3560', rail: '#6d5679', casing: '#1f1329', minor: '#5b4468', street: '#6b5079', main: '#8a6691', highway: '#f0826a', text: '#fdeef0', halo: '#1a1022', link: '#3f8794' }
+  : { water: '#8fd8d2', shallow: '#a9e4dc', land: '#fdeee2', sand: '#ffe2a8', park: '#cfe3ae', urban: '#f9dfd3', paved: '#ead3cc', building: '#efcbbd', rail: '#c9a9a4', casing: '#e8c4b4', minor: '#fff6ef', street: '#ffffff', main: '#ffffff', highway: '#ffab8f', text: '#2c1231', halo: '#fffaf6', link: '#6fbfbd' };
+const FC = f => ({ type: 'FeatureCollection', features: f });
+const W = (...a) => ['interpolate', ['exponential', 1.6], ['zoom'], ...a];
+function layers() {
+  const t = T(), L = [{ id: 'bg', type: 'background', paint: { 'background-color': t.water } }];
+  const fill = (id, c, min) => L.push({ id, type: 'fill', source: 'g-' + id, minzoom: min || 0, paint: { 'fill-color': c, 'fill-antialias': id !== 'building' } });
+  fill('shallow', t.shallow); fill('land', t.land); fill('sand', t.sand); fill('park', t.park); fill('urban', t.urban); fill('paved', t.paved); fill('building', t.building, 6.6);
+  const line = (id, src, k, c, w, min) => L.push({ id, type: 'line', source: src, minzoom: min || 0, ...(k == null ? {} : { filter: ['==', ['get', 'k'], k] }), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c, 'line-width': w } });
+  line('rail', 'rail', null, t.rail, W(4, .5, 8, 1.4, 11, 4), 5.2);
+  line('c2', 'road', 2, t.casing, W(6, .8, 8, 4, 11, 24), 6.4); line('c1', 'road', 1, t.casing, W(4.5, .8, 8, 6, 11, 32), 5);
+  line('r3', 'road', 3, dark() ? t.minor : t.casing, W(5.5, .4, 8, 1.6, 11, 9), 5.6);
+  line('r2', 'road', 2, t.street, W(5, .4, 8, 2.6, 11, 19), 5); line('r1', 'road', 1, t.main, W(4, .6, 8, 4.4, 11, 27));
+  line('r0', 'road', 0, t.highway, W(3, .9, 5, 1.6, 8, 5, 11, 28));
+  return L;
+}
+const cssImg = {};
+function badge(name, color, glyph, faded, size) {
+  const s = size || 30, r = 2, c = document.createElement('canvas'); c.width = c.height = s * r; const x = c.getContext('2d'); x.scale(r, r);
+  x.beginPath(); x.arc(s / 2, s / 2, s / 2 - 1.5, 0, 7); x.fillStyle = faded ? '#9a8c9c' : color; x.fill(); x.lineWidth = 2; x.strokeStyle = '#fff'; x.stroke();
+  if (typeof glyph === 'string') { x.fillStyle = '#fff'; x.font = `700 ${glyph.length > 2 ? 11 : 14}px Outfit,system-ui,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(glyph, s / 2, s / 2 + .5); }
+  else if (glyph) x.drawImage(glyph, s / 2 - 8, s / 2 - 8, 16, 16);
+  const d = x.getImageData(0, 0, s * r, s * r);
+  if (map.hasImage(name)) map.updateImage(name, d); else map.addImage(name, d, { pixelRatio: r });
+}
+const glyphImg = k => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${ICON[k] || ICON.pin}</svg>`); });
+function labelImgs(names) {
+  const t = T();
+  names.forEach((n, i) => {
+    const r = 2, c = document.createElement('canvas'), x = c.getContext('2d'), f = '600 15px Outfit,system-ui,sans-serif'; x.font = f;
+    const w = Math.ceil(x.measureText(n).width) + 12; c.width = w * r; c.height = 26 * r; x.scale(r, r); x.font = f; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineWidth = 4; x.strokeStyle = t.halo; x.strokeText(n, w / 2, 13); x.fillStyle = t.text; x.fillText(n, w / 2, 13);
+    const d = x.getImageData(0, 0, c.width, c.height); if (map.hasImage('l' + i)) map.updateImage('l' + i, d); else map.addImage('l' + i, d, { pixelRatio: r });
+  });
+}
+let LABELS = [], lastPins = '';
+const src = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
+function paint() {
+  if (!ready) return;
+  const on = new Set(layersOn()), hide = conf('hide', 0), only = R && conf('only', 1), inR = R ? new Set(R.ids) : null;
+  const vis = PINS.filter(p => inR && inR.has(p.id) ? false : !only && on.has(p.k) && !(hide && has(p.id)));
+  const key = vis.length + '|' + vis.reduce((a, p) => (a * 31 + p.i * 2 + (has(p.id) ? 1 : 0)) % 1000000007, 7);
+  if (key !== lastPins) { lastPins = key; src('pins', FC(vis.map(p => ({ type: 'Feature', properties: { i: p.i, c: has(p.id) ? '#9a8c9c' : KIND[p.k][1], m: 'k-' + p.k + (has(p.id) ? '-f' : '') }, geometry: { type: 'Point', coordinates: p.ll } })))); }
+  const n = nextI(), L = [], N = [];
+  if (R) {
+    R.legs.forEach((l, i) => { const c = []; for (let j = 0; j < l.p.length; j += 2) c.push(LL(l.p[j], l.p[j + 1])); L.push({ type: 'Feature', properties: { s: i === n ? 2 : i < n || n < 0 ? 0 : 1 }, geometry: { type: 'LineString', coordinates: c } }); });
+    R.ids.forEach((id, i) => { const p = BY[id]; N.push({ type: 'Feature', properties: { i: p.i, m: 'n|' + (i + 1) + '|' + (doneStop(id) ? 0 : KIND[p.k][1]), z: i === n ? 1 : 0, o: i === n ? -1 : i }, geometry: { type: 'Point', coordinates: p.ll } }); });
+  }
+  src('route', FC(L)); src('stops', FC(N));
+  const s = R ? { x: R.start[0], y: R.start[1] } : startPoint();
+  if (!startM) { const e = document.createElement('div'); e.className = 'start'; startM = new maplibregl.Marker({ element: e }).setLngLat(LL(s.x, s.y)).addTo(map); } else startM.setLngLat(LL(s.x, s.y));
+  paintSel();
+}
+function paintSel() { if (ready) src('sel', FC(sel ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: BY[sel].ll } }] : [])); }
+function fitAll() { map && map.fitBounds([LL(225 * 32, 800 * 32), LL(600 * 32, 235 * 32)], { padding: pad(), duration: calm ? 0 : 600 }); }
+function fitRoute() {
+  if (!map || !R) return; const b = new maplibregl.LngLatBounds(LL(...R.start.slice(0, 2)), LL(...R.start.slice(0, 2)));
+  R.ids.forEach(i => b.extend(BY[i].ll)); map.fitBounds(b, { padding: pad(), maxZoom: 9, duration: calm ? 0 : 700 });
+}
+async function initMap(base) {
+  const ring = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(LL(r[i] * 2, r[i + 1] * 2)); return o; };
+  const poly = a => ({ type: 'geojson', maxzoom: 11, tolerance: .5, data: FC((a || []).map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: p.map(ring) } }))) });
+  const src0 = {}; for (const k of ['shallow', 'land', 'sand', 'park', 'urban', 'paved', 'building']) src0['g-' + k] = poly(base[k]);
+  src0.rail = { type: 'geojson', data: FC(base.rails.map(r => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring(r) } }))) };
+  const g = [[], [], [], []], n = roadsData.n;
+  for (const [k, a, b, , p] of roadsData.e) { if (k > 3) continue; const c = [LL(n[2 * a], n[2 * a + 1])]; for (let i = 0; i < p.length; i += 2) c.push(LL(p[i], p[i + 1])); c.push(LL(n[2 * b], n[2 * b + 1])); g[k].push(c); }
+  src0.road = { type: 'geojson', maxzoom: 11, tolerance: .4, data: FC(g.map((c, k) => ({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: c } }))) };
+  for (const k of ['pins', 'route', 'stops', 'sel']) src0[k] = { type: 'geojson', data: FC([]), tolerance: .3 };
+  LABELS = base.labels;
+  src0.lab = { type: 'geojson', data: FC([]) };
+  const st = startPoint();
+  map = new maplibregl.Map({
+    container: 'map', attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, renderWorldCopies: false, fadeDuration: 0, minZoom: 2.6, maxZoom: 11.4,
+    maxPixelRatio: 2, maxBounds: [LL(-900 * 32, 2300 * 32), LL(1900 * 32, -700 * 32)], center: LL(st.x, st.y), zoom: 5.6,
+    style: { version: 8, sources: src0, layers: [...layers(),
+      { id: 'rc', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': W(4, 4, 8, 9, 11, 16), 'line-opacity': ['match', ['get', 's'], 0, .25, .95] } },
+      { id: 'rl', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 's'] }, paint: { 'line-color': ['match', ['get', 's'], 2, '#d81e64', 1, '#7a2f8f', '#9a8c9c'], 'line-width': W(4, 2.2, 8, 5.5, 11, 10), 'line-opacity': ['match', ['get', 's'], 0, .5, 1] } },
+      { id: 'dots', type: 'circle', source: 'pins', maxzoom: 7.4, paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 2, 5.5, 3.4, 7.4, 6.5], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3.5, .5, 7, 1.4] } },
+      { id: 'lab', type: 'symbol', source: 'lab', maxzoom: 8.5, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-padding': 6 } },
+      { id: 'sel', type: 'circle', source: 'sel', paint: { 'circle-radius': 24, 'circle-color': '#d81e64', 'circle-opacity': .28, 'circle-stroke-color': '#d81e64', 'circle-stroke-width': 3 } },
+      { id: 'ic', type: 'symbol', source: 'pins', minzoom: 7.4, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 7.4, .72, 9, 1] } },
+      { id: 'stops', type: 'symbol', source: 'stops', layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['-', 0, ['get', 'o']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 4.5, ['case', ['==', ['get', 'z'], 1], .95, .55], 7, ['case', ['==', ['get', 'z'], 1], 1.3, .9]] } },
+    ] },
+  });
+  map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
+  map.on('styleimagemissing', e => { const [a, n, c] = e.id.split('|'); if (a === 'n') badge(e.id, c, n, c === '0'); });
+  map.on('click', e => {
+    if (picking) { const m = maplibregl.MercatorCoordinate.fromLngLat(e.lngLat); setStart([Math.round(((m.x - .5) * 16384 + 512) * 32), Math.round(((m.y - .5) * 16384 + 512) * 32)]); if (R) { R = null; saveRoute(); } go('route'); pos('mid'); refresh(); return; }
+    const { x, y } = e.point, r = 16;
+    const f = map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['stops', 'ic', 'dots'] });
+    let b = null, bd = 1e9; for (const q of f) { const p = PINS[q.properties.i], s = map.project(p.ll), d = Math.hypot(s.x - x, s.y - y) - (q.layer.id === 'stops' ? 6 : 0); if (d < bd) { bd = d; b = p; } }
+    if (b) openPin(b.id); else { if (sel) closeCard(); if (!wide() && P !== 'peek') pos('peek'); }
+  });
+  const show = async () => {
+    try { await Promise.race([document.fonts.load('600 15px Outfit'), new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
+    labelImgs(LABELS.map(l => l[0]));
+    await Promise.all(Object.keys(KIND).map(async k => { const g = await glyphImg(k); badge('k-' + k, KIND[k][1], g); badge('k-' + k + '-f', '', g, true); }));
+    src('lab', FC(LABELS.map((l, i) => ({ type: 'Feature', properties: { m: 'l' + i }, geometry: { type: 'Point', coordinates: LL(l[1] * 2, l[2] * 2) } }))));
+    ready = true; $('load').hidden = true; paint(); if (R) fitRoute(); else fitAll();
+  };
+  map.once('load', show);
+  const theme = () => { if (!map) return; for (const l of layers()) for (const p in l.paint) if (/color/.test(p) && map.getLayer(l.id)) map.setPaintProperty(l.id, p, l.paint[p]); if (ready) labelImgs(LABELS.map(l => l[0])); };
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', theme);
+  new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
+
+/* ---------- démarrage ---------- */
+$('findBtn').innerHTML = ico('search'); $('fitBtn').innerHTML = ico('locate');
+if (SOLO && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+pos('mid', true);
+(async () => {
+  const sizes = { 'pins.json': 1.1e6, 'base.json': 1.1e6, 'roads.json': .95e6 }, got = {}, tot = 3.15e6;
+  const prog = () => $('load').querySelector('i').style.width = Math.min(100, Object.values(got).reduce((a, b) => a + b, 0) / tot * 100) + '%';
+  const get = async f => {
+    const r = await fetch(f); if (!r.ok) throw new Error(f);
+    if (!r.body || !r.body.getReader) { const j = await r.json(); got[f] = sizes[f]; prog(); return j; }
+    const rd = r.body.getReader(), parts = []; let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[f] = n += value.length; prog(); }
+    return JSON.parse(await new Blob(parts).text());
+  };
+  try {
+    const [pins, base, roads, code] = await Promise.all([get('pins.json'), get('base.json'), get('roads.json'), fetch('router.js').then(r => r.text())]);
+    roadsData = roads; index(pins); for (const p of PINS) { p.ll = LL(p.x, p.y); (KC[p.k] = KC[p.k] || []).push(p); }
+    initRouter(code); refresh();
+    restoreRoute().then(() => { if (ready && R) fitRoute(); });
+    connect();
+    try { await initMap(base); } catch (e) { $('load').innerHTML = '<p>La carte ne peut pas s\'afficher sur cet appareil. Le tracé et le suivi marchent quand même.</p>'; map = null; }
+  } catch (e) {
+    $('load').innerHTML = '<p>Chargement interrompu. Vérifie ta connexion puis rouvre la page.</p>';
+  }
+})();
+}
