@@ -6,12 +6,12 @@ const REQ = [
   { k: 'gang', c: 'Histoire et braquages', t: 'Opérations de gangs', w: 3, n: 39, s: 420, h: 'Il faut ramasser tous les objets de valeur clés de chaque lieu.' },
   { k: 'bank', c: 'Histoire et braquages', t: 'Banques', w: 2, n: 22, s: 240, ch: 3, h: 'Après « Enquête de solvabilité » (chapitre 3). Caisse et coffre à vider. Une grande banque exige aussi sa chambre forte.' },
   { k: 'vault', c: 'Histoire et braquages', t: 'Chambres fortes', w: 2, n: 8, ch: 4, from: 'bank', h: 'Dans les 8 grandes banques, après « That\'s Where The Money Is » (chapitre 4). Cocher une grande banque compte aussi sa chambre forte.' },
-  { k: 'payday', c: 'Histoire et braquages', t: 'Payday Loans', w: 2, n: 7, s: 180, ch: 3, h: 'Après « Enquête de solvabilité » (chapitre 3). Prends l\'argent du guichet et le coffre à l\'arrière.' },
+  { k: 'payday', c: 'Histoire et braquages', t: 'Prêteurs sur salaire', w: 2, n: 7, s: 180, ch: 3, h: 'Après « Enquête de solvabilité » (chapitre 3). Prends l\'argent du guichet et le coffre à l\'arrière.' },
   { k: 'smash', c: 'Histoire et braquages', t: 'Smash \'n\' Grabs', w: 2, n: 34, tot: 35, s: 180, ch: 2, h: 'Prêteurs sur gages dès le chapitre 2, bijouteries au chapitre 3. Vide aussi le coffre du fond.' },
   { k: 'store', c: 'Histoire et braquages', t: 'Commerces braqués', w: 2, n: 50, tot: 91, s: 90, h: 'Menace le vendeur, prends la caisse et pars.' },
   { k: 'narco', c: 'Histoire et braquages', t: 'Stupéfiants revendus', w: 2, n: 100000, man: 1, money: 1, h: 'Se remplit avec les gangs et les flamants à cocaïne.' },
   { k: 'jewel', c: 'Histoire et braquages', t: 'Bijoux revendus', w: 2, n: 100000, man: 1, money: 1, h: 'Se remplit avec les bijouteries.' },
-  { k: 'bills', c: 'Histoire et braquages', t: 'Billets marqués revendus', w: 2, n: 250000, man: 1, money: 1, h: 'Se remplit avec les banques et les Payday Loans.' },
+  { k: 'bills', c: 'Histoire et braquages', t: 'Billets marqués revendus', w: 2, n: 250000, man: 1, money: 1, h: 'Se remplit avec les banques et les prêteurs sur salaire.' },
   { k: 'cars', c: 'Histoire et braquages', t: 'Véhicules revendus', w: 2, n: 200000, man: 1, money: 1, h: 'La liste de Randy paie le mieux.' },
   { k: 'kenton', c: 'Exploration', t: 'Épaves de Kenton', w: 1, n: 5, tot: 7, s: 60, sets: 'kenton', h: 'Compte par épave complète. Rapporte ensuite les trésors à Kenton.' },
   { k: 'card', c: 'Exploration', t: 'Séries de cartes', w: 1, n: 15, tot: 18, s: 40, sets: 'card', h: 'Compte par série complète. Mieux vaut finir le chapitre 3 avant : certaines portes et conteneurs sont fermés.' },
@@ -41,7 +41,7 @@ const CARDSETS = { 'Vice City Flamingos': 24, 'Vice City Narcos': 24, 'Vice City
 // types de lieux : nom, couleur, groupe
 const KIND = {
   trophy: ['Lieux de trophées', '#b5179e', 'Trophées'], stranger: ['Inconnus à aider', '#5b6bd6', 'Trophées'], randy: ['Liste de Randy', '#c2571a', 'Trophées'],
-  gang: ['Opérations de gangs', '#c8324a', 'Braquages'], bank: ['Banques', '#b8860b', 'Braquages'], payday: ['Payday Loans', '#a8622a', 'Braquages'],
+  gang: ['Opérations de gangs', '#c8324a', 'Braquages'], bank: ['Banques', '#b8860b', 'Braquages'], payday: ['Prêteurs sur salaire', '#a8622a', 'Braquages'],
   smash: ['Smash \'n\' Grabs', '#e07b1a', 'Braquages'], store: ['Commerces', '#3d8fb5', 'Braquages'],
   card: ['Cartes', '#d99a00', 'Objets'], flamingo: ['Flamants à cocaïne', '#ef5f9a', 'Objets'], waink: ['Scans WAiNK', '#3f9e52', 'Objets'],
   magazine: ['Magazines et styles', '#9252c7', 'Objets'], bookswap: ['Échanges de livres', '#7a3fbe', 'Objets'], watch: ['Montres de luxe', '#6f7f8f', 'Objets'],

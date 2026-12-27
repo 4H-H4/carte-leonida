@@ -92,9 +92,9 @@ const showSync = () => { const e = $('sync'); if (e) e.textContent = sync === 'o
 /* ---------- lieux et progression ---------- */
 let PINS = [], BY = {}, REQP = {}, SETP = {};
 function index(rows) {
-  rows = rows.concat(TROPHY.filter(t => t.pin).map(t => ['trophy-' + t.k, 'trophy', t.pin[0], t.pin[1], t.pin[2], t.pin[3] || '', t.go ? 'trophy' : '', '', 0]));
+  rows = rows.concat(TROPHY.filter(t => t.pin).map(t => ['trophy-' + t.k, 'trophy', t.pin[0], t.pin[1], t.pin[2], t.pin[3] || '', t.go ? 'trophy' : '', '', 0, t.en + ' ' + (t.pin[4] || '')]));
   for (const r of rows) if (STRAND[r[0]]) r[1] = 'stranger'; else if (r[1] === 'vehicle' && r[4].endsWith('(demande de Randy)')) r[1] = 'randy';
-  PINS = rows.map((r, i) => ({ i, id: r[0], k: r[1], x: r[2], y: r[3], n: r[4], d: r[5], r: r[6], g: r[7], fl: r[8] })).filter(p => KIND[p.k]);
+  PINS = rows.map((r, i) => ({ i, id: r[0], k: r[1], x: r[2], y: r[3], n: r[4], d: r[5], r: r[6], g: r[7], fl: r[8], al: r[9] || '' })).filter(p => KIND[p.k]);
   PINS.forEach((p, i) => {
     p.i = i; BY[p.id] = p;
     if (p.r) (REQP[p.r] = REQP[p.r] || []).push(p);
@@ -565,7 +565,7 @@ function drawMapTab() {
   const on = new Set(layersOn());
   if (query.trim().length > 1) {
     const w = fold(query).split(/\s+/).filter(Boolean), hits = [];
-    for (const p of PINS) { if (!onMap(p)) continue; if (!p.s) p.s = fold(p.n + ' ' + KIND[p.k][0] + ' ' + p.d); if (w.every(x => p.s.includes(x))) { hits.push(p); if (hits.length > 60) break; } }
+    for (const p of PINS) { if (!onMap(p)) continue; if (!p.s) p.s = fold(p.n + ' ' + KIND[p.k][0] + ' ' + p.d + ' ' + (p.al || '')); if (w.every(x => p.s.includes(x))) { hits.push(p); if (hits.length > 60) break; } }
     $('res').innerHTML = (hits.length ? hits.slice(0, 60).map(p => `<button type="button" class="hit" data-pin="${p.id}">${dot(p.k)}<span><b>${esc(p.n)}</b><small>${esc(KIND[p.k][0])}${has(p.id) ? ', fait' : ''}</small></span></button>`).join('') + (hits.length > 60 ? '<p class="mute">Précise ta recherche pour voir la suite.</p>' : '') : '<p class="mute" style="margin-top:12px">Aucun lieu trouvé. Essaie un mot plus court.</p>') + (plat() ? '<button type="button" class="btn wide" data-view="all" style="margin-top:12px">Chercher aussi hors platine</button>' : '');
     return;
   }
@@ -628,7 +628,7 @@ function drawCard() {
   const tk = trophyOf(p), t = p.k !== 'arcade' && p.k !== 'meditation' && TR[tk], req = q && q.k !== 'trophy';
   const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Repères' ? '' : 'Ne sert pas au platine';
   c.innerHTML = `<header>${OV ? mini(p) : dot(p.k)}<div><h2>${esc(p.n)}</h2><small class="kd"><i style="background:${k[1]}"></i>${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small>${OV ? `<p class="wh"><b>${esc(where(p).a)}</b>${where(p).b ? '<br>' + esc(where(p).b) : ''}</p>` : ''}</div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
-${p.d ? `<p>${esc(p.d)}</p>` : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b>${TD[tk] ? '<small>Trophée obtenu</small>' : p.d ? '' : `<small>${esc(t.d)}</small>`}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
+${p.d ? `<p>${esc(p.d)}</p>` : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${TD[tk] ? '<small>Trophée obtenu</small>' : ''}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
 <div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>`}<button type="button" class="btn" data-far="${p.id}">${farOn ? 'Voir de près' : 'Voir de loin'}</button><button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
 }
 const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; farOn = false; calmMap(); $('card').hidden = true; drawNext(); if (P === 'peek') pos('peek', true); if (h) paint(); else paintSel(); };
