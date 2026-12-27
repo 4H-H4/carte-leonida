@@ -265,6 +265,9 @@ function drawRoute() {
 <label class="f" for="start">Point de départ</label>
 <div class="row"><select id="start" class="grow">${Array.isArray(st) ? `<option value="" selected>${esc(st[2] || 'Point choisi sur la carte')}</option>` : ''}${starts().map(p => `<option value="${p.id}"${p.id === st ? ' selected' : ''}>${esc(p.n)}</option>`).join('')}</select>
 <button class="btn sq hot" id="pick" type="button" aria-label="Choisir le départ sur la carte">${ico('pin')}</button></div>
+<label class="f" for="ch">Ton avancée dans l'histoire</label>
+<select id="ch">${CH.map(c => `<option value="${c[0]}"${c[0] === String(val('ch', '')) ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>
+${val('ch', '') ? '' : '<p class="mute" style="margin-top:6px">Pour ne pas t\'envoyer vers des lieux pas encore débloqués.</p>'}
 <div class="f">Temps devant toi</div>
 <div class="seg" data-c="time">${[[1800, '30 min'], [3600, '1 h'], [7200, '2 h'], [14400, '4 h'], [0, 'Tout']].map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${o[0] === time}">${o[1]}</button>`).join('')}</div>
 <div class="f">Déplacement</div>
@@ -272,8 +275,6 @@ function drawRoute() {
 <div class="f">Objectifs</div>
 <div class="chips" id="presets">${PRESET.map((p, i) => `<button type="button" data-p="${i}" aria-pressed="${!!isP(p)}">${p[0]}</button>`).join('')}</div>
 <details id="fine"${fineOpen || custom ? ' open' : ''}><summary>Choisir un par un (${on.size})</summary><div class="chips">${list.map(q => { const l = Math.max(0, q.n - CNT[q.k]); return `<button type="button" data-q="${q.k}" aria-pressed="${on.has(q.k)}">${esc(q.t)}${l ? ' · ' + nf(l) : ' ✓'}</button>`; }).join('')}</div></details>
-<label class="f" for="ch">Ton avancée dans l'histoire</label>
-<select id="ch">${CH.map(c => `<option value="${c[0]}"${c[0] === String(val('ch', '')) ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>
 ${mode === 'car' && on.has('stunt') && what ? '<p class="mute" style="margin-top:10px">Par la route, les passages sous les ponts et entre les immeubles sont laissés de côté. Choisis l\'hélico pour les faire.</p>' : ''}
 <button id="go" type="button" class="btn hot big"${busyR || !roadsData ? ' disabled' : ''}>${busyR ? 'Calcul en cours' : roadsData ? 'Tracer l\'itinéraire' : 'Chargement'}</button>`;
     return;
@@ -291,10 +292,10 @@ ${R.ids.length > shown ? `<button class="btn big" id="more" type="button">Affich
 let fineOpen = false;
 function drawNext() {
   const b = $('nextbar'), i = nextI();
-  if (i < 0) { b.hidden = true; return; }
+  if (i < 0 || sel === R.ids[i] && !wide()) { b.hidden = true; return; } // la fiche ouverte dit déjà tout de cet arrêt
   const p = BY[R.ids[i]], l = R.legs[i];
   b.hidden = false;
-  b.innerHTML = `<button type="button" class="go" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${i + 1}. ${esc(p.n)}</b><small>${LABELS.length ? esc(where(p).a) + '<br>' : ''}${dist(l.m)}, ${dur(l.t)}</small></span></button><button type="button" class="btn sq" data-skip="${p.id}" aria-label="Passer cet arrêt">${ico('skip')}</button><button type="button" class="btn hot" data-tick="${p.id}">Fait</button>`;
+  b.innerHTML = `<button type="button" class="go" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${i + 1}. ${esc(p.n)}</b><small>${esc(KIND[p.k][0])} · ${dist(l.m).replace(' ', '\u00a0')}${LABELS.length ? '<br>' + esc(where(p).a) : ''}</small></span></button><button type="button" class="btn sq" data-skip="${p.id}" aria-label="Passer cet arrêt">${ico('skip')}</button><button type="button" class="btn hot" data-tick="${p.id}">Fait</button>`;
 }
 
 /* ---------- suivi ---------- */
@@ -615,7 +616,7 @@ function lookFar(p) {
 let sel = null;
 function openPin(id, fly) {
   const p = BY[id]; if (!p) return;
-  sel = id; farOn = false; calmMap(); drawCard(); if (ready && !onMap(p)) paint();
+  sel = id; farOn = false; calmMap(); drawCard(); drawNext(); if (ready && !onMap(p)) paint();
   if (!wide()) pos('peek');
   if (fly && map) map.easeTo({ center: LL(p.x, p.y), zoom: Math.max(map.getZoom(), 8.4), padding: pad(true), duration: calm ? 0 : 700 });
   paintSel();
@@ -630,13 +631,13 @@ function drawCard() {
 ${p.d ? `<p>${esc(p.d)}</p>` : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b>${TD[tk] ? '<small>Trophée obtenu</small>' : p.d ? '' : `<small>${esc(t.d)}</small>`}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
 <div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>`}<button type="button" class="btn" data-far="${p.id}">${farOn ? 'Voir de près' : 'Voir de loin'}</button><button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
 }
-const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; farOn = false; calmMap(); $('card').hidden = true; if (h) paint(); else paintSel(); };
+const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; farOn = false; calmMap(); $('card').hidden = true; drawNext(); if (P === 'peek') pos('peek', true); if (h) paint(); else paintSel(); };
 
 let toastT = 0, undo = null;
 function toast(t, fn) {
   undo = fn || null; $('toast').classList.remove('win');
   $('toast').innerHTML = `<span>${esc(t)}</span>${fn ? '<button type="button" id="undo">Annuler</button>' : ''}`;
-  $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, fn ? 5000 : 4000);
+  $('toast').classList.toggle('low', !wide() && P === 'full'); $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, fn ? 5000 : 4000);
 }
 /* petite fête quand un trophée ou une exigence vient d'être terminé ; rien au chargement ni à la restauration d'une sauvegarde */
 let WON = null;
@@ -670,10 +671,10 @@ const sheet = $('sheet'); let P = 'mid';
 const peekH = () => 26 + ($('nextbar').hidden ? 0 : $('nextbar').offsetHeight) + $('tabs').offsetHeight;
 const H = p => p === 'peek' ? peekH() : Math.round(document.body.clientHeight * (p === 'mid' ? .54 : .9));
 function pos(p, still) {
-  P = p; sheet.dataset.pos = p; if (wide()) return;
+  P = p; sheet.dataset.pos = p; if (wide()) return; $('toast').classList.toggle('low', p === 'full');
   sheet.classList.toggle('anim', !still); document.body.style.setProperty('--h', H(p) + 'px');
 }
-const pad = card => wide() ? { left: 440, top: 70, right: 40, bottom: 40 } : { left: 34, right: 34, top: 76, bottom: Math.min(H(P), document.body.clientHeight * .55) + (card && !$('card').hidden ? $('card').offsetHeight * .6 : 0) + 24 };
+const pad = card => wide() ? { left: 440, top: 70, right: 40, bottom: 40 } : { left: 34, right: 34, top: 76, bottom: Math.min(H(P), document.body.clientHeight * .55) + (card && !$('card').hidden ? Math.min($('card').offsetHeight, document.body.clientHeight - H(P) - 200) : 0) + 24 };
 {
   const g = $('grip'); let y0 = 0, h0 = 0, mv = false, on = false;
   g.addEventListener('pointerdown', e => { on = true; mv = false; y0 = e.clientY; h0 = sheet.offsetHeight; try { g.setPointerCapture(e.pointerId); } catch (x) {} sheet.classList.remove('anim'); });
