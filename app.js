@@ -1,5 +1,6 @@
 {
 'use strict';
+const VQ = ((document.currentScript || {}).src || '').replace(/^[^?]*/, ''); // même version pour les données que pour le code
 const $ = id => document.getElementById(id), now = () => Date.now();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ico = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k] || ICON.pin}</svg>`;
@@ -229,7 +230,7 @@ async function makeRoute() {
   } catch (e) { toast('Le calcul a échoué. Réessaie avec moins d\'objectifs.'); }
   busyR = false; refresh();
 }
-const saveRoute = () => setVal('route', R ? { ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip) } : null);
+const saveRoute = () => setVal('route', R ? { ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
 let routeAt = 0;
 async function restoreRoute() {
   const v = val('route'), at = S.m.route && S.m.route[1];
@@ -241,7 +242,7 @@ async function restoreRoute() {
   try {
     const r = await solve({ start: v.start, mode: v.mode, fixed: 1, cand: ps.map(p => ({ id: p.id, x: p.x, y: p.y, wet: p.k === 'underwater' || p.k === 'treasure' })) });
     if (tok !== routeN) return;
-    R = { ids: r.ids, legs: r.legs, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [] };
+    R = { ids: r.ids, legs: r.legs, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [], buy: v.buy, fit: v.fit };
     refresh();
   } catch (e) {}
 }
@@ -370,6 +371,157 @@ function more(q) {
   return h + '</div>';
 }
 
+/* ---------- tenues ---------- */
+const SLOTS = [['Haut ou veste', 'shop'], ['Bas', 'shop'], ['Une pièce', 'shop'], ['Chaussures', 'shoes'], ['Chapeau ou masque', 'hat'], ['Lunettes', 'glasses'], ['Bijou', 'gem'], ['Montre', 'watch2']];
+let OF = null, ofErr = false, fitId = '';
+const itemKey = o => o[2] + ':' + o[0] + '|' + OF.types[o[1]];
+async function loadOutfits() {
+  try {
+    ofErr = false; const r = await fetch('outfits.json' + VQ); if (!r.ok) throw 0;
+    OF = await r.json(); OF.by = {}; for (const o of OF.items) OF.by[itemKey(o)] = o;
+  } catch (e) { ofErr = true; }
+  drawFit();
+}
+const fits = () => Object.keys(S.m).filter(k => k.startsWith('fit:') && S.m[k][0]).sort((a, b) => a < b ? 1 : -1).map(k => ({ id: k.slice(4), ...S.m[k][0] }));
+const fitOf = id => { const v = val('fit:' + id, null); return v && { id, ...v }; };
+const saveFit = f => { const { id, ...v } = f; setVal('fit:' + id, v); };
+// pièce choisie : [clé du modèle, motif]
+function piece(sl, f) {
+  const c = f.p[sl], o = c && OF.by[c[0]]; if (!o) return null;
+  const v = o[4].find(x => x[0] === c[1]) || o[4][0];
+  return { sl, o, v, n: o[0], d: v[0], c: v[1], $: v[2], shops: v[3], pin: o[5], how: o[6], ty: OF.types[o[1]], own: 'own:' + f.w + ':' + c[0] + '|' + v[0] };
+}
+const pieces = f => SLOTS.map((x, i) => piece(i, f)).filter(Boolean);
+const owned = p => !!val(p.own, 0) || !!(p.pin && has(p.pin));
+const sw = c => `<span class="sw${c ? '' : ' no'}"${c ? ` style="background:${c}"` : ''}></span>`;
+/* silhouette dessinée par nous : un mannequin de couture habillé avec la couleur et la coupe des pièces */
+const LONG = /longues|Sweats|Vestes|Blazers/, BARE = /Débardeurs|Sans manches|Bustiers|Dos-nus|Caracos|Corsets|Brassières|Bikinis|Gilets/, CROP = /Crop|Brassières|Bikinis|Corsets/;
+function mannequin(f) {
+  const P = {}; for (const p of pieces(f)) P[p.sl] = p;
+  const fill = p => p.c || 'var(--mute)', st = 'stroke="#2c1231" stroke-opacity=".28" stroke-width="1.2" stroke-linejoin="round"', sk = 'fill="#e6c1aa"';
+  const sh = (d, p, x) => `<path d="${d}" fill="${fill(p)}" ${st} ${x || ''}/>`, l = f.w === 'l', w = l ? 3 : 0;
+  let h = `<path ${sk} d="M60 14c9 0 14 7 14 16s-6 17-14 17-14-8-14-17 5-16 14-16zM54 44h12v12H54z"/><path ${sk} d="M${40 + w} 58q20-7 ${40 - 2 * w} 0l5 6 8 54q0 6-5 6-4 0-5-5l-8-40-${4 - w * .4} 22 2 24H${46 - w * .3}l2-24-${4 - w * .4}-22-8 40q-1 5-5 5-5 0-5-6l8-54z"/><path ${sk} d="M43 118h34l1 34-3 74H63l-3-80-3 80H45l-3-74z"/>`;
+  const hood = hat0 => hat0 && /ski|luchador|hole|gentrif/i.test(hat0.n);
+  if (!hood(P[4])) h = (l ? '<path fill="#5a3a2e" d="M60 9c13 0 18 9 17 22-.4 9 2 15 5 20-9 2-13-1-14-6H52c-1 5-5 8-14 6 3-5 5-11 5-20-1-13 4-22 17-22z"/>' : '') + h + (l ? '<path fill="#5a3a2e" d="M45 30c0-13 5-19 15-19s15 6 15 19c-4-3-8-8-10-13-4 6-12 11-20 13z"/>' : '<path fill="#7a5a3c" d="M45 28c-1-12 5-18 15-18s16 6 15 18l-3-7q-12 3-24 0z"/>');
+  const T = P[0], B = P[1], O = P[2], K = P[3], hat = P[4];
+  if (K) h += /Bottes/.test(K.ty) ? sh('M45 200h12v26q0 4-4 4H41q0-5 4-6zM63 200h12v24q4 1 4 6H67q-4 0-4-4z', K) : sh('M45 219h12v7q0 4-4 4H40q0-6 5-7zM63 219h12v4q5 1 5 7H67q-4 0-4-4z', K);
+  if (B) h += /Jupes|Paréos/.test(B.ty) ? sh('M43 114h34l6 44H37z', B) : /Bikinis/.test(B.ty) ? sh('M43 114h34l-1 8-12 10h-8l-12-10z', B) : /Shorts/.test(B.ty) ? sh('M43 114h34l3 48H62l-2-22-2 22H40z', B) : sh(/Leggings/.test(B.ty) ? 'M43 114h34l1 38-3 64H63l-3-70-3 70H45l-3-64z' : 'M43 114h34l3 40-2 66H62l-2-72-2 72H42l-2-66z', B) + (/Jeans|Joggings/.test(B.ty) ? '<path d="M60 116v14M44 119h32" stroke="#fff" stroke-opacity=".35" fill="none"/>' : '');
+  const arm = (p, y) => sh(y > 90 ? 'M40 58l-6 7-7 50 9 2 9-42zM80 58l6 7 7 50-9 2-9-42z' : 'M40 58l-7 8-4 24 11 3 4-22zM80 58l7 8 4 24-11 3-4-22z', p);
+  if (O) h += /Robes/.test(O.ty) ? sh('M44 57l6 3q10 5 20 0l6-3 2 24-4 14 10 62H36l10-62-4-14z', O) : sh('M45 57l5 6q10 6 20 0l5-6 2 24-2 34-11 16h-8l-11-16-2-34z', O);
+  if (T) {
+    if (!BARE.test(T.ty)) h += arm(T, LONG.test(T.ty) ? 116 : 90);
+    h += CROP.test(T.ty) ? (/Brassières|Bikinis/.test(T.ty) ? sh('M45 60l5 6q10 6 20 0l5-6 1 22q-16 5-32 0z', T) : sh('M41 58q9-4 11-4 8 6 16 0 2 0 11 4l-2 38q-17 4-34 0z', T)) : sh('M41 58q9-4 11-4 8 6 16 0 2 0 11 4l-1 26 2 36q-20 5-40 0l2-36z', T);
+    if (/Vestes|Blazers|capuche|Chemises/.test(T.ty)) h += '<path d="M60 58v63" stroke="#fff" stroke-opacity=".5" stroke-width="1.4"/>';
+    if (/capuche/.test(T.ty)) h += sh('M47 55q13 14 26 0l-3-6q-10 8-20 0z', T);
+    if (/Maillots de sport/.test(T.ty)) h += '<path d="M54 74h12l-6 22" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="3"/>';
+  }
+  if (P[6]) h += /Bracelet/.test(P[6].n) ? sh('M83 108l9-2 1 5-9 2z', P[6]) : `<path d="M50 55q10 18 20 0" fill="none" stroke="${fill(P[6])}" stroke-width="2.4"/><circle cx="60" cy="66" r="3" fill="${fill(P[6])}" ${st}/>`;
+  if (P[7]) h += sh('M27 107l9 2-1 6-9-2z', P[7]);
+  if (hat && /mask|masque|bandana|balaclava|cagoule/i.test(hat.n)) h += /ski|luchador|hole|gentrif/i.test(hat.n) ? sh('M60 12c11 0 16 8 16 18s-7 19-16 19-16-9-16-19 5-18 16-18z', hat) + '<path d="M51 27h7M62 27h7" stroke="#fff" stroke-width="4" stroke-linecap="round"/>' : sh('M46 31q14 5 28 0-1 13-14 17-13-4-14-17z', hat);
+  else if (hat) h += /headband|sweatband/i.test(hat.n) ? sh('M45 21q15-5 30 0v5q-15-5-30 0z', hat) : /cap\b|casquette|visor/i.test(hat.n) ? sh('M45 24q0-14 15-14t15 14q10 1 13 5-22-1-43-2z', hat) : /beanie|bonnet/i.test(hat.n) ? sh('M44 26q0-18 16-18t16 18z', hat) : sh('M36 25q4-3 11-3 0-14 13-14t13 14q7 0 11 3-24 7-48 0z', hat);
+  if (P[5]) h += `<path d="M47 27h26" stroke="${fill(P[5])}" stroke-width="2"/><rect x="48" y="25" width="10" height="7" rx="3" fill="${fill(P[5])}" ${st}/><rect x="62" y="25" width="10" height="7" rx="3" fill="${fill(P[5])}" ${st}/>`;
+  return `<svg class="man" viewBox="14 4 92 230" role="img" aria-label="Aperçu de la tenue">${h}</svg>`;
+}
+/* regroupe les pièces manquantes par enseigne, avec le moins d'arrêts possible */
+function shopping(f) {
+  let left = pieces(f).filter(p => !owned(p)); const G = [];
+  for (const p of left) if (!p.shops.length) G.push({ n: p.pin ? BY[p.pin].n : 'À débloquer', pins: p.pin ? [p.pin] : [], how: p.how || (p.v[4] === 1 ? 'Dans la garde-robe au début de l\'exploration libre, au chapitre 1.' : ''), ps: [p] });
+  left = left.filter(p => p.shops.length);
+  while (left.length) {
+    const c = {}; for (const p of left) for (const s of p.shops) c[s] = (c[s] || 0) + 1;
+    const s = +Object.keys(c).reduce((a, b) => c[b] > c[a] ? b : a), ps = left.filter(p => p.shops.includes(s));
+    G.push({ n: OF.shops[s][0], pins: OF.shops[s][1], ps }); left = left.filter(p => !ps.includes(p));
+  }
+  return G;
+}
+const near = ids => { const s = startPoint(); return ids.slice().sort((a, b) => Math.hypot(BY[a].x - s.x, BY[a].y - s.y) - Math.hypot(BY[b].x - s.x, BY[b].y - s.y))[0]; };
+function drawFit() {
+  const el = $('t-fit'); if (el.hidden) return;
+  if (!OF) {
+    el.innerHTML = `<h2>Tes tenues</h2><p class="mute">${ofErr ? 'Le catalogue n\'a pas pu se charger. Vérifie ta connexion.' : 'Chargement du catalogue'}</p>${ofErr ? '<button type="button" class="btn wide" id="ofretry">Réessayer</button>' : ''}`;
+    if (!ofErr) loadOutfits(); return;
+  }
+  if (el.contains(document.activeElement) && document.activeElement.id === 'fitn') return;
+  const f = fitId && fitOf(fitId);
+  if (!f) {
+    fitId = ''; const L = fits();
+    el.innerHTML = `<h2>Tes tenues</h2>${L.length ? '' : `<p class="mute">Compose une tenue avec les ${nf(OF.items.length)} pièces recensées, puis trace le chemin pour aller les chercher.</p>`}<div class="row"><button type="button" class="btn hot grow" id="fitnew">${ico('plus')}Nouvelle tenue</button><button type="button" class="btn grow" id="fitrnd">${ico('dice')}Au hasard</button></div>
+<div class="fits">${L.map(f => { const P = pieces(f), n = P.filter(owned).length; return `<button type="button" class="fitc" data-fit="${f.id}">${mannequin(f)}<b>${esc(f.n)}</b><small>${f.w === 'l' ? 'Lucia' : 'Jason'}${P.length ? `, ${n}/${P.length} pièce${P.length > 1 ? 's' : ''}` : ''}</small></button>`; }).join('')}</div>`;
+    return;
+  }
+  const P = pieces(f), G = shopping(f), miss = P.filter(p => !owned(p)), cost = miss.reduce((a, p) => a + p.$, 0), unk = miss.some(p => p.shops.length && !p.$);
+  el.innerHTML = `<div class="fhead"><button type="button" class="btn sq" id="fitback" aria-label="Toutes les tenues">${ico('back')}</button><input type="text" id="fitn" aria-label="Nom de la tenue" maxlength="40" value="${esc(f.n)}"><button type="button" class="btn sq" id="fitdel" aria-label="Supprimer la tenue">${ico('trash')}</button></div>
+<div class="seg">${[['j', 'Jason'], ['l', 'Lucia']].map(o => `<button type="button" data-who="${o[0]}" aria-pressed="${f.w === o[0]}">${o[1]}</button>`).join('')}</div>
+<div class="dress"><div class="stage">${mannequin(f)}</div><div>${SLOTS.map((s, i) => { const p = piece(i, f); return `<button type="button" class="slot" data-slot="${i}">${p ? sw(p.c) : `<span class="mute">${ico(s[1])}</span>`}<span>${p ? `<small>${s[0]}</small><b>${esc(p.n)}</b>` : `<b>${s[0]}</b><small class="add">Choisir</small>`}</span></button>`; }).join('')}</div></div>
+${P.length ? `<h3>${miss.length ? 'Où trouver les pièces' : 'Tenue complète'}</h3>${miss.length ? `<p class="mute">Il te manque ${miss.length} pièce${miss.length > 1 ? 's' : ''}${cost ? ', environ ' + nf(cost) + ' $' : ''}${unk ? ', sans compter les prix inconnus' : ''}.</p>${G.some(g => g.pins.length) ? `<button type="button" class="btn hot big" id="fitgo" style="margin:4px 0 14px"${roadsData ? '' : ' disabled'}>${ico('route')}Tracer vers les magasins</button>` : ''}` : ''}` +
+    G.map(g => { const id = g.pins.length && near(g.pins); return `<div class="buy">${id ? `<button type="button" class="go" data-pin="${id}"><span class="dot" style="background:${KIND[BY[id].k][1]}">${ico(BY[id].k)}</span><span><b>${esc(g.n)}</b><small>${g.pins.length > 1 ? g.pins.length + ' magasins, le plus proche du départ : ' + esc(BY[id].n.split(' - ')[1] || BY[id].n) : esc(BY[id].d || 'Voir sur la carte')}${BY[id].fl & 8 && !/Ultimate/.test(BY[id].d || '') ? '. Ultimate Edition' : ''}</small></span></button>` : `<b>${esc(g.n)}</b><small>${esc(g.how || 'Lieu inconnu pour le moment.')}</small>`}${g.ps.map(ownRow).join('')}</div>`; }).join('') +
+    (P.length > miss.length && miss.length ? `<h3>Déjà dans ta garde-robe</h3>` : '') + P.filter(owned).map(ownRow).join('') : '<p class="mute" style="margin-top:14px">Touche une ligne pour choisir ta première pièce.</p>'}
+<p class="mute" style="margin-top:18px">Noms de la version anglaise du jeu. Les prix varient selon les remises, et le catalogue des guides n'est pas complet. Pièces recoupées avec Game8 et NiaMeowDB.</p>`;
+}
+const ownRow = p => `<div class="own${owned(p) ? ' done' : ''}">${sw(p.c)}<span>${esc(p.n)}<small class="mute" style="display:block;font-size:14px">${[esc(p.d), p.$ ? nf(p.$) + ' $' : p.shops.length ? 'prix inconnu' : ''].filter(Boolean).join(', ')}</small></span><button type="button" class="tick" data-own="${p.sl}" aria-pressed="${owned(p)}" aria-label="${esc(p.n)}, je l'ai">${ico('check')}</button></div>`;
+async function traceFit() {
+  const f = fitOf(fitId); if (!f || busyR || !roadsData) return;
+  const G = shopping(f).filter(g => g.pins.length), st = startPoint(), mode = conf('mode', 'car'), C = [], Q = {}, own = {};
+  G.forEach((g, i) => { Q['g' + i] = 1; for (const id of g.pins) { const p = BY[id]; own[id] = (own[id] || []).concat(g.ps.map(x => x.own)); C.push({ id, x: p.x, y: p.y, s: 240, v: 1, q: 'g' + i, w: 1, g: '' }); } });
+  busyR = true; const tok = ++routeN, b = $('fitgo'); if (b) { b.disabled = true; b.textContent = 'Calcul en cours'; }
+  try {
+    const r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: 0 });
+    if (tok === routeN && r.ids.length) {
+      for (const id of r.ids) if (has(id)) setFound(id, false);
+      R = { ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note: [], fit: fitId, buy: Object.fromEntries(r.ids.map(i => [i, own[i]])) };
+      shown = 60; saveRoute(); busyR = false; go('route'); fitRoute(); if (!wide()) pos('mid'); return;
+    }
+    toast('Aucun chemin trouvé vers ces magasins.');
+  } catch (e) { toast('Le calcul a échoué. Réessaie.'); }
+  busyR = false; refresh();
+}
+function randomFit() {
+  const w = Math.random() < .5 ? 'j' : 'l', any = a => a[Math.floor(Math.random() * a.length)], ch = +val('ch', 0), p = {};
+  const pool = i => OF.items.filter(o => o[2] === i && !(w === 'j' && o[3]) && o[4].some(v => v[1] && v[2] && v[2] < 400));
+  const base = any(['Noir', 'Blanc', 'Bleu', 'Marron', 'Gris']), acc = any(['Rouge', 'Rose', 'Vert', 'Jaune', 'Bleu', 'Violet', 'Orange']);
+  const put = (i, fam) => { const L = pool(i), V = L.filter(o => o[4].some(v => family(v[1]) === fam && v[2])), o = any(V.length ? V : L), vs = o[4].filter(v => v[1] && v[2] && (!V.length || family(v[1]) === fam)); p[i] = [itemKey(o), any(vs)[0]]; };
+  if (w === 'l' && Math.random() < .3) put(2, acc); else { put(0, acc); put(1, base); }
+  put(3, base); if (Math.random() < .6) put(4, any([base, acc])); if (Math.random() < .6) put(5, base);
+  newFit({ n: 'Tenue surprise', w, p });
+}
+function newFit(v) { const id = now().toString(36); saveFit({ id, ...v }); fitId = id; drawFit(); $('body').scrollTop = 0; if (!wide()) pos('full'); }
+/* choix d'une pièce */
+const FAM = [['Noir', '#26242b'], ['Gris', '#9a9ca3'], ['Blanc', '#f7f6f2'], ['Marron', '#7a5236'], ['Rouge', '#cf2f38'], ['Orange', '#ee7d2b'], ['Jaune', '#f0c92f'], ['Vert', '#3f9150'], ['Bleu', '#3f73c4'], ['Violet', '#7d4bb0'], ['Rose', '#ee7fae']];
+function family(c) {
+  if (!c) return ''; const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m, l = (M + m) / 2, s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  if (l < .19 && s < .3) return 'Noir'; if (l > .84 && s < .75) return 'Blanc'; if (s < .13) return l < .3 ? 'Noir' : 'Gris';
+  let h = M === r ? ((g - b) / d) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360;
+  if (h >= 12 && h < 50 && (l < .5 && s < .62 || s < .5)) return 'Marron';
+  if (h < 14 || h >= 345) return l > .62 ? 'Rose' : 'Rouge'; if (h < 38) return 'Orange'; if (h < 65) return 'Jaune'; if (h < 172) return 'Vert'; if (h < 255) return 'Bleu'; if (h < 292) return 'Violet'; return h > 325 && l < .36 ? 'Rouge' : 'Rose';
+}
+let PK = null;
+function openPicker(sl) {
+  PK = { sl, q: '', fam: '', ty: '', so: 'n', open: '', n: 40, from: document.activeElement };
+  const d = $('picker'), f = fitOf(fitId), T = [...new Set(OF.items.filter(o => o[2] === sl && !(f.w === 'j' && o[3])).map(o => o[1]))].sort((a, b) => OF.types[a].localeCompare(OF.types[b]));
+  d.innerHTML = `<div class="in"><header><h2 id="pickT" tabindex="-1">${SLOTS[sl][0]}</h2>${f.p[sl] ? `<button type="button" class="btn" id="pkdel">Retirer</button>` : ''}<button type="button" class="btn sq" id="pkx" aria-label="Fermer">${ico('x')}</button></header>
+<div class="tools"><input type="search" id="pkq" autocomplete="off" autocorrect="off" enterkeyhint="search" placeholder="Nom, marque, motif" aria-label="Rechercher une pièce"><div class="cols" role="group" aria-label="Couleur">${FAM.map(c => `<button type="button" data-fam="${c[0]}" aria-pressed="false" aria-label="${c[0]}">${sw(c[1])}</button>`).join('')}</div>
+<div class="row"><select id="pkt" aria-label="Type">${`<option value="">Tous les types</option>` + T.map(t => `<option value="${t}">${esc(OF.types[t])}</option>`).join('')}</select><select id="pks" aria-label="Tri"><option value="n">De A à Z</option><option value="p">Moins cher</option></select></div></div><div class="scroll" id="pkl"></div></div>`;
+  d.hidden = false; $('pickT').focus({ preventScroll: true }); drawPicker();
+}
+function drawPicker() {
+  const f = fitOf(fitId), w = fold(PK.q).split(/\s+/).filter(Boolean), L = [];
+  OF.items.forEach((o, i) => {
+    if (o[2] !== PK.sl || f.w === 'j' && o[3] || PK.ty !== '' && o[1] !== +PK.ty) return;
+    if (!o.s) o.s = o[4].map(v => fold(o[0] + ' ' + OF.types[o[1]] + ' ' + v[0] + ' ' + v[3].map(s => OF.shops[s][0]).join(' ')));
+    const V = o[4].filter((v, j) => (!PK.fam || family(v[1]) === PK.fam) && w.every(x => o.s[j].includes(x)));
+    if (V.length) L.push({ i, o, V, m: Math.min(...V.map(v => v[2] || 1e9)) });
+  });
+  if (PK.so === 'p') L.sort((a, b) => a.m - b.m); else L.sort((a, b) => a.o[0].localeCompare(b.o[0]));
+  const at = v => v[3].length ? OF.shops[v[3][0]][0] + (v[3].length > 1 ? ' et ' + (v[3].length - 1) + ' autre' + (v[3].length > 2 ? 's' : '') : '') : v[4] === 2 ? 'Pièce unique' : 'Offerte au début du jeu';
+  $('pkl').innerHTML = `<p class="mute" style="margin:12px 0 8px">${nf(L.length)} pièce${L.length > 1 ? 's' : ''}</p>` + L.slice(0, PK.n).map(({ i, o, V, m }) => `<div class="pc"><button type="button" data-item="${i}"${V.length > 1 ? ` aria-expanded="${PK.open === i}"` : ''}><span class="pile">${V.slice(0, 2).map(v => sw(v[1])).join('')}</span><span><b>${esc(o[0])}</b><small>${esc(OF.types[o[1]])}${m < 1e9 ? ', ' + (V.length > 1 ? 'dès ' : '') + nf(m) + ' $' : ''}, ${V.length > 1 ? V.length + ' motifs' : esc(at(V[0]))}</small></span></button>${PK.open === i ? `<div class="vars">${V.map(v => `<button type="button" data-item="${i}" data-var="${o[4].indexOf(v)}">${sw(v[1])}<span>${esc(v[0] || 'Unique')}<small>${esc(at(v))}</small></span><em>${v[2] ? nf(v[2]) + ' $' : ''}</em></button>`).join('')}</div>` : ''}</div>`).join('') + (L.length > PK.n ? `<button type="button" class="btn big" id="pkm">Afficher la suite (${L.length - PK.n})</button>` : '') + (L.length ? '' : '<p class="mute">Rien ne correspond. Enlève la couleur ou raccourcis ta recherche.</p>');
+}
+function choose(o, v) {
+  const f = fitOf(fitId), p = { ...f.p }; p[PK.sl] = [itemKey(o), v[0]];
+  if (PK.sl === 2) { delete p[0]; delete p[1]; } else if (PK.sl < 2) delete p[2];
+  f.p = p; saveFit(f); closePicker(); drawFit();
+}
+function closePicker() { $('picker').hidden = true; const s = PK && document.querySelector(`[data-slot="${PK.sl}"]`); PK = null; if (s) s.focus({ preventScroll: true }); }
+
 /* ---------- onglet carte ---------- */
 const onKey = () => plat() ? 'onp' : 'on'; // chaque vue garde ses propres filtres
 const layersOn = () => conf(onKey(), null) || Object.keys(KIND).filter(k => plat() || !['Hors platine', 'Pratique'].includes(KIND[k][2]));
@@ -404,7 +556,7 @@ function drawMapTab() {
 let sel = null;
 function openPin(id, fly) {
   const p = BY[id]; if (!p) return;
-  sel = id; drawCard();
+  sel = id; drawCard(); if (ready && !onMap(p)) paint();
   if (!wide()) pos('peek');
   if (fly && map) map.easeTo({ center: LL(p.x, p.y), zoom: Math.max(map.getZoom(), 8.4), padding: pad(true), duration: calm ? 0 : 700 });
   paintSel();
@@ -419,7 +571,7 @@ function drawCard() {
 ${p.d ? `<p>${esc(p.d)}</p>` : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${TD[tk] ? 'Trophée obtenu' : esc(t.d)}</small></span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
 <div class="acts">${k[2] !== 'Pratique' ? `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
 }
-const closeCard = () => { sel = null; $('card').hidden = true; paintSel(); };
+const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; $('card').hidden = true; if (h) paint(); else paintSel(); };
 
 let toastT = 0, undo = null;
 function toast(t, fn) {
@@ -430,6 +582,7 @@ function toast(t, fn) {
 function toggle(id) {
   const on = !has(id), was = nextI(), p = BY[id];
   setFound(id, on);
+  if (R && R.buy && R.buy[id]) for (const k of R.buy[id]) setVal(k, on ? 1 : 0);
   if (p.r === 'range' && on) toast('Pense à saisir tes médailles d\'or dans Suivi.', () => { setFound(id, false); refresh(); });
   else toast(on ? 'Fait : ' + p.n : 'Remis à faire', () => { setFound(id, !on); refresh(); });
   if (on && sel === id) closeCard();
@@ -469,7 +622,7 @@ let tab = 'route'; const scroll = {};
 function go(t) {
   const same = t === tab && P !== 'peek'; scroll[tab] = $('body').scrollTop; tab = t;
   for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.t === t);
-  for (const k of ['route', 'track', 'map']) $('t-' + k).hidden = k !== t;
+  for (const k of ['route', 'track', 'fit', 'map']) $('t-' + k).hidden = k !== t;
   closeCard(); refresh(); $('body').scrollTop = scroll[t] || 0;
   if (same) pos('peek'); else if (P === 'peek') pos('mid');
 }
@@ -478,7 +631,7 @@ addEventListener('resize', () => pos(P, true));
 /* ---------- actions ---------- */
 const setConf = (k, v) => setVal('c:' + k, v);
 function setStart(v) { setConf('start', v); picking = false; $('banner').hidden = true; }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.t) return go(d.t);
   if (d.help) return d.help === '*' ? openHelp('') : openHelp(d.help, d.back);
@@ -491,6 +644,12 @@ document.addEventListener('click', e => {
     if (t.show) { setConf(onKey(), t.show); setConf('only', 0); } else setConf(onKey(), [...new Set([...layersOn(), BY[id].k])]);
     refresh(); pos('peek'); return id && !(t.show && t.show[0] !== 'trophy') ? openPin(id, true) : fitAll();
   }
+  if (d.fit) { fitId = d.fit; drawFit(); $('body').scrollTop = 0; if (!wide()) pos('full'); return; }
+  if (d.slot) return openPicker(+d.slot);
+  if (d.who) { const f = fitOf(fitId); f.w = d.who; if (f.w === 'j') { f.p = { ...f.p }; let n = 0; for (const p of pieces(f)) if (p.o[3]) { delete f.p[p.sl]; n++; } if (n) toast('Pièces réservées à Lucia retirées.'); } saveFit(f); return drawFit(); }
+  if (d.own) { const f = fitOf(fitId), p = piece(+d.own, f); if (p.pin && has(p.pin) && !val(p.own, 0)) return toast('Déjà cochée sur la carte.'); setVal(p.own, val(p.own, 0) ? 0 : 1); return drawFit(); }
+  if (d.fam) { PK.fam = PK.fam === d.fam ? '' : d.fam; PK.n = 40; document.querySelectorAll('[data-fam]').forEach(x => x.setAttribute('aria-pressed', x.dataset.fam === PK.fam)); $('pkl').scrollTop = 0; return drawPicker(); }
+  if (d.item) { const o = OF.items[d.item], V = b.hasAttribute('aria-expanded'); if (d.var) return choose(o, o[4][d.var]); if (!V) { const w = fold(PK.q).split(/\s+/).filter(Boolean); return choose(o, o[4].find((v, j) => (!PK.fam || family(v[1]) === PK.fam) && w.every(x => o.s[j].includes(x))) || o[4][0]); } PK.open = PK.open === +d.item ? '' : +d.item; return drawPicker(); }
   if (d.tick) return toggle(d.tick);
   if (d.pin) return openPin(d.pin, true);
   if (d.skip) { R.skip[d.skip] = 1; saveRoute(); refresh(); const n = nextI(); if (n >= 0 && map) focusLeg(n); return; }
@@ -514,7 +673,16 @@ document.addEventListener('click', e => {
     case 'go': return makeRoute();
     case 'more': shown += 100; return drawRoute();
     case 'newr': R = null; saveRoute(); refresh(); return $('body').scrollTop = 0;
-    case 'redo': { let l = null; R.ids.forEach(i => { if (has(i) && (!l || S.f[i] > S.f[l])) l = i; }); if (l) setStart([BY[l].x, BY[l].y, BY[l].n]); return makeRoute(); }
+    case 'redo': { let l = null; R.ids.forEach(i => { if (has(i) && (!l || S.f[i] > S.f[l])) l = i; }); if (l) setStart([BY[l].x, BY[l].y, BY[l].n]); if (R.fit && fitOf(R.fit)) { fitId = R.fit; if (!OF) await loadOutfits(); if (OF) return shopping(fitOf(fitId)).some(g => g.pins.length) ? traceFit() : toast('Toutes les pièces sont récupérées.'); } return makeRoute(); }
+    case 'fitnew': return newFit({ n: 'Tenue ' + (fits().length + 1), w: 'j', p: {} });
+    case 'fitrnd': return randomFit();
+    case 'fitback': fitId = ''; drawFit(); return $('body').scrollTop = 0;
+    case 'fitdel': { const f = fitOf(fitId); setVal('fit:' + f.id, null); fitId = ''; drawFit(); return toast('Tenue supprimée.', () => { saveFit(f); drawFit(); }); }
+    case 'fitgo': return traceFit();
+    case 'ofretry': return loadOutfits();
+    case 'pkx': return closePicker();
+    case 'pkm': PK.n += 60; return drawPicker();
+    case 'pkdel': { const f = fitOf(fitId); f.p = { ...f.p }; delete f.p[PK.sl]; saveFit(f); closePicker(); return drawFit(); }
     case 'cx': return closeCard();
     case 'tipx': setConf('tip', 1); return refresh();
     case 'hx': return closeHelp();
@@ -534,20 +702,24 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'start' && t.value) { setConf('start', t.value); refresh(); const p = startPoint(); if (map) map.easeTo({ center: LL(p.x, p.y), padding: pad() }); }
+  if (t.id === 'fitn') { const f = fitOf(fitId); if (f) { f.n = t.value.trim() || f.n; saveFit(f); } }
+  if (t.id === 'pkt') { PK.ty = t.value; PK.n = 40; drawPicker(); }
+  if (t.id === 'pks') { PK.so = t.value; drawPicker(); }
   if (t.id === 'ch' || t.id === 'ch2') { setVal('ch', t.value); refresh(); }
   if (t.id === 'num') { const n = parseInt(t.value.replace(/\D/g, ''), 10); if (!isNaN(n)) setCount(RQ[openReq], n); t.blur(); refresh(); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && /^(num|q)$/.test(e.target.id)) e.target.blur(); if (e.key === 'Escape') { if (!$('help').hidden) closeHelp(); else if (sel) closeCard(); } });
-document.addEventListener('input', e => { if (e.target.id === 'q') { query = e.target.value; drawMapTab(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && /^(num|q|fitn|pkq)$/.test(e.target.id)) e.target.blur(); if (e.key === 'Escape') { if (!$('help').hidden) closeHelp(); else if (PK) closePicker(); else if (sel) closeCard(); } });
+document.addEventListener('input', e => { if (e.target.id === 'q') { query = e.target.value; drawMapTab(); } if (e.target.id === 'pkq') { PK.q = e.target.value; PK.n = 40; PK.open = ''; drawPicker(); } });
 document.addEventListener('toggle', e => { if (e.target.id === 'fine') fineOpen = e.target.open; if (/^tg-/.test(e.target.id)) tOpen[e.target.id.slice(3)] = e.target.open; }, true);
 $('help').addEventListener('click', e => { if (e.target.id === 'help') closeHelp(); });
+$('picker').addEventListener('click', e => { if (e.target.id === 'picker') closePicker(); });
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 function refresh() {
   if (!PINS.length) return;
   compute();
   $('pct').firstElementChild.innerHTML = plat() ? ico('trophy') + TN + '/54' : pc(TOTAL) + ' %'; $('pct').querySelector('i').style.width = (plat() ? TN / 54 * 100 : TOTAL) + '%';
-  drawRoute(); drawNext(); drawTrack(); drawMapTab(); if (sel) drawCard();
+  drawRoute(); drawNext(); drawTrack(); drawFit(); drawMapTab(); if (sel) drawCard();
   if (P === 'peek') pos('peek', true);
   paint();
 }
@@ -595,7 +767,7 @@ const src = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
 function paint() {
   if (!ready) return;
   const on = new Set(layersOn()), hide = conf('hide', 0), only = R && conf('only', 1), inR = R ? new Set(R.ids) : null;
-  const vis = PINS.filter(p => inR && inR.has(p.id) ? false : !only && on.has(p.k) && onMap(p) && !(hide && has(p.id)));
+  const vis = PINS.filter(p => inR && inR.has(p.id) ? false : p.id === sel || !only && on.has(p.k) && onMap(p) && !(hide && has(p.id)));
   const key = vis.length + '|' + vis.reduce((a, p) => (a * 31 + p.i * 2 + (has(p.id) ? 1 : 0)) % 1000000007, 7);
   if (key !== lastPins) { lastPins = key; src('pins', FC(vis.map(p => ({ type: 'Feature', properties: { i: p.i, c: has(p.id) ? '#9a8c9c' : KIND[p.k][1], m: 'k-' + p.k + (has(p.id) ? '-f' : '') }, geometry: { type: 'Point', coordinates: p.ll } })))); }
   const n = nextI(), L = [], N = [];
@@ -669,14 +841,14 @@ pos('mid', true);
   const sizes = { 'pins.json': 1.1e6, 'base.json': 1.1e6, 'roads.json': .95e6 }, got = {}, tot = 3.15e6;
   const prog = () => $('load').querySelector('i').style.width = Math.min(100, Object.values(got).reduce((a, b) => a + b, 0) / tot * 100) + '%';
   const get = async f => {
-    const r = await fetch(f); if (!r.ok) throw new Error(f);
+    const r = await fetch(f + VQ); if (!r.ok) throw new Error(f);
     if (!r.body || !r.body.getReader) { const j = await r.json(); got[f] = sizes[f]; prog(); return j; }
     const rd = r.body.getReader(), parts = []; let n = 0;
     for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[f] = n += value.length; prog(); }
     return JSON.parse(await new Blob(parts).text());
   };
   try {
-    const [pins, base, roads, code] = await Promise.all([get('pins.json'), get('base.json'), get('roads.json'), fetch('router.js').then(r => r.text())]);
+    const [pins, base, roads, code] = await Promise.all([get('pins.json'), get('base.json'), get('roads.json'), fetch('router.js' + VQ).then(r => r.text())]);
     roadsData = roads; index(pins); for (const p of PINS) { p.ll = LL(p.x, p.y); (KC[p.k] = KC[p.k] || []).push(p); }
     initRouter(code); refresh();
     restoreRoute().then(() => { if (ready && R) fitRoute(); });

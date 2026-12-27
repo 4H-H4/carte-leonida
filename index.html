@@ -13,8 +13,8 @@
 <meta name="apple-mobile-web-app-title" content="GTA 6 100 %">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="maplibre-gl.css?v=9ce70763">
-<link rel="stylesheet" href="style.css?v=9ce70763">
+<link rel="stylesheet" href="maplibre-gl.css?v=cb50b157">
+<link rel="stylesheet" href="style.css?v=cb50b157">
 </head>
 <body>
 <div id="map" aria-label="Carte de Leonida"></div>
@@ -28,7 +28,8 @@
 <div id="load"><p>Chargement de Leonida</p><div><i></i></div></div>
 
 <article id="card" hidden></article>
-<div id="help" role="dialog" aria-modal="true" aria-labelledby="helpT" hidden></div>
+<div id="help" class="modal" role="dialog" aria-modal="true" aria-labelledby="helpT" hidden></div>
+<div id="picker" class="modal" role="dialog" aria-modal="true" aria-labelledby="pickT" hidden></div>
 <div id="toast" role="status" hidden></div>
 
 <main id="sheet" data-pos="mid">
@@ -37,21 +38,23 @@
   <div id="body">
     <section id="t-route"></section>
     <section id="t-track" hidden></section>
+    <section id="t-fit" hidden></section>
     <section id="t-map" hidden></section>
   </div>
   <nav id="tabs">
     <button type="button" data-t="route" aria-pressed="true">Tracer</button>
     <button type="button" data-t="track">Suivi</button>
+    <button type="button" data-t="fit">Tenues</button>
     <button type="button" data-t="map">Carte</button>
   </nav>
 </main>
 
-<script src="maplibre-gl.js?v=9ce70763"></script>
-<script src="icons.js?v=9ce70763"></script>
-<script src="router.js?v=9ce70763"></script>
-<script src="data.js?v=9ce70763"></script>
-<script src="help.js?v=9ce70763"></script>
-<script src="trophies.js?v=9ce70763"></script>
-<script src="app.js?v=9ce70763"></script>
+<script src="maplibre-gl.js?v=cb50b157"></script>
+<script src="icons.js?v=cb50b157"></script>
+<script src="router.js?v=cb50b157"></script>
+<script src="data.js?v=cb50b157"></script>
+<script src="help.js?v=cb50b157"></script>
+<script src="trophies.js?v=cb50b157"></script>
+<script src="app.js?v=cb50b157"></script>
 </body>
 </html>
