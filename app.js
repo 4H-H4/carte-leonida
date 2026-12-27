@@ -8,7 +8,9 @@ const dur = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? m 
 const dist = m => m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(m < 1e4 ? 1 : 0).replace('.', ',') + ' km';
 const wide = () => matchMedia('(min-width:860px)').matches;
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-const RQ = Object.fromEntries(REQ.map(r => [r.k, r]));
+const RQ = Object.fromEntries(REQ.map(r => [r.k, r])), TR = Object.fromEntries(TROPHY.map(t => [t.k, t]));
+RQ.trophy = { k: 'trophy', t: 'Lieux de trophées', w: 2, n: TROPHY.filter(t => t.go).length, s: 300 };
+const routable = () => [RQ.trophy, ...REQ.filter(q => REQP[q.k] || q.sets)];
 const CH = [['', 'Indique où tu en es', 0], ['1', 'Chapitre 1', 0], ['2', 'Chapitre 2', 23], ['3', 'Chapitre 3', 39], ['4', 'Chapitre 4', 67], ['5', 'Chapitre 5', 92], ['6', 'Histoire terminée', 100]];
 
 /* ---------- état : f = lieux cochés {id: ±date}, m = saisies {clé: [valeur, date]} ----------
@@ -89,6 +91,8 @@ const showSync = () => { const e = $('sync'); if (e) e.textContent = sync === 'o
 /* ---------- lieux et progression ---------- */
 let PINS = [], BY = {}, REQP = {}, SETP = {};
 function index(rows) {
+  rows = rows.concat(TROPHY.filter(t => t.pin).map(t => ['trophy-' + t.k, 'trophy', t.pin[0], t.pin[1], t.pin[2], t.pin[3] || '', t.go ? 'trophy' : '', '', 0]));
+  for (const r of rows) if (STRAND[r[0]]) r[1] = 'stranger'; else if (r[1] === 'vehicle' && r[4].endsWith('(demande de Randy)')) r[1] = 'randy';
   PINS = rows.map((r, i) => ({ i, id: r[0], k: r[1], x: r[2], y: r[3], n: r[4], d: r[5], r: r[6], g: r[7], fl: r[8] })).filter(p => KIND[p.k]);
   PINS.forEach((p, i) => {
     p.i = i; BY[p.id] = p;
@@ -124,7 +128,34 @@ function compute() {
   GF = {}; for (const p of PINS) if (p.g && has(p.id)) GF[p.g] = 1;
   TOTAL = 0;
   for (const q of REQ) { CNT[q.k] = count(q); TOTAL += q.w * Math.min(1, CNT[q.k] / q.n); }
+  trophies();
 }
+/* ---------- trophées : TD = obtenus. Un trophée se coche à la main, ou se déduit de la progression ---------- */
+let TD = {}, TN = 0;
+const partsOf = t => Object.keys(t.parts || {}).filter(k => val('tp:' + t.k + ':' + k, 0)).length;
+const medLeft = () => (REQP.meditation || []).filter(p => !p.g && !has(p.id)).length;
+const tAuto = t => t.c === 'h' ? +val('ch', 0) >= t.ch : t.k === 'road' ? TOTAL >= 99.95 : t.k === 'pma' ? !medLeft() || CNT.meditation >= 18 && +val('x:meditation', 0) > 0 : t.q ? Object.keys(t.q).every(k => CNT[k] >= t.q[k]) : t.need ? partsOf(t) >= t.need : false;
+function trophies() {
+  TD = {}; TN = 0;
+  for (const t of TROPHY) if (val('t:' + t.k, 0) || BY['trophy-' + t.k] && has('trophy-' + t.k) || tAuto(t)) { TD[t.k] = 1; TN++; }
+  CNT.trophy = TROPHY.filter(t => t.go && TD[t.k]).length;
+}
+const plat = () => conf('view', 'plat') !== 'all';
+/* sert encore au platine : exigence pas encore atteinte, ou trophée pas encore obtenu */
+const LINK = {}; for (const t of TROPHY) for (const i of t.at || []) LINK[i] = t.k;
+const trophyOf = p => p.k === 'trophy' ? p.id.slice(7) : p.k === 'randy' ? 'randy' : p.k === 'kittylab' ? 'tyrone' : p.k === 'stranger' ? 'strangers' : p.k === 'meditation' ? 'pma' : LINK[p.id] || (p.k === 'arcade' ? 'arcade' : '');
+function useful(p) {
+  const t = trophyOf(p), ch = +val('ch', 0), w = WINDOW[p.id];
+  if (w && ch > w[1]) return false;
+  if (p.g && GF[p.g] && !has(p.id)) return false;
+  if (p.k === 'stranger') return !TD.strangers && !val('tp:strangers:' + STRAND[p.id], 0);
+  if (t && !TD[t] && !(t === 'pma' && p.g && p.id !== 'meditation-002')) return true;
+  const q = RQ[p.r];
+  return !!q && q.k !== 'trophy' && (CNT[q.k] < q.n || p.k === 'bank' && p.fl & 1 && CNT.vault < 8);
+}
+const onMap = p => !plat() || has(p.id) && !!(p.r || trophyOf(p)) || useful(p);
+const headline = () => plat() ? TN + ' trophée' + (TN > 1 ? 's' : '') + ' sur 54' : pc(TOTAL) + ' %';
+
 const pc = v => v >= 99.95 && v < 100 ? '99,9' : v.toFixed(v >= 100 ? 0 : 1).replace('.', ',');
 
 /* ---------- candidats pour l'itinéraire ---------- */
@@ -132,10 +163,12 @@ const conf = (k, d) => val('c:' + k, d);
 function candidates(keys, mode) {
   const ch = +val('ch', 0), C = [], Q = {}, note = new Set();
   for (const k of keys) {
-    const q = RQ[k]; let left = q.n - CNT[k]; if (left <= 0) continue;
+    const q = RQ[k], pma = k === 'meditation' && !TD.pma; if (!q) continue; let left = q.n - CNT[k]; if (left <= 0 && !pma) continue;
     if (ch && q.ch && ch < q.ch) { note.add(q.t); continue; }
     let ps = (REQP[k] || []).filter(p => !has(p.id) && !(p.g && GF[p.g]));
     let v = q.w / q.n;
+    if (pma) left = Math.max(1, ps.filter(p => !p.g).length) * 2;
+    if (k === 'trophy') { ps = ps.filter(p => { const t = TR[trophyOf(p)]; if (TD[t.k]) return false; if (ch && t.ch > ch) { note.add(t.n); return false; } return true; }); left = ps.length; v = .3; }
     if (k === 'smash' && ch && ch < 3) ps = ps.filter(p => !(p.fl & 2));
     ps = ps.filter(p => { const w = WINDOW[p.id]; return !w || (ch ? ch >= w[0] && ch <= w[1] : w[1] === 6); });
     if (k === 'range') { ps = ps.filter(p => p.id === 'shooting-range-004' || p.id === 'shooting-range-014'); left = 2; v = .5; }
@@ -153,7 +186,7 @@ function candidates(keys, mode) {
   }
   return { C, Q, note: [...note] };
 }
-const stay = p => STOP[p.k] || (p.k === 'bank' && p.fl & 1 ? 420 : (RQ[p.r] || {}).s || 30);
+const stay = p => p.k === 'trophy' ? TR[trophyOf(p)].s || 300 : STOP[p.k] || (p.k === 'bank' && p.fl & 1 ? 420 : (RQ[p.r] || {}).s || 30);
 const cand = (p, q, qk, v, w) => ({ id: p.id, x: p.x, y: p.y, s: stay(p), v: p.k === 'bank' && p.fl & 1 && CNT.vault < 8 ? v + .25 : v, q: qk, w, g: p.g, wet: q.wet || p.k === 'treasure' });
 
 /* ---------- calcul dans un worker, sinon dans la page ---------- */
@@ -177,7 +210,7 @@ function startPoint() {
   if (Array.isArray(s)) return { x: s[0], y: s[1], n: s[2] || 'Point choisi sur la carte' };
   const p = BY[s] || starts()[0]; return { x: p.x, y: p.y, n: p.n };
 }
-const picked = () => conf('what', null) || REQ.filter(q => REQP[q.k] || q.sets).map(q => q.k);
+const picked = () => conf('what', null) || routable().map(q => q.k);
 async function makeRoute() {
   if (busyR || !roadsData) return;
   const st = startPoint(), mode = conf('mode', 'car'), b = conf('time', 3600);
@@ -219,7 +252,7 @@ function drawRoute() {
   const el = $('t-route');
   if (!R) {
     const st = conf('start', 'safehouse-002'), what = conf('what', null), mode = conf('mode', 'car'), time = conf('time', 3600);
-    const list = REQ.filter(q => REQP[q.k] || q.sets), on = new Set(picked());
+    const list = routable(), on = new Set(picked());
     const isP = p => p[1] ? what && p[1].length === what.length && p[1].every(k => what.includes(k)) : !what;
     const custom = !PRESET.some(isP);
     el.innerHTML = `${addTip()}<h2>Trace ta session</h2>
@@ -260,23 +293,29 @@ function drawNext() {
 
 /* ---------- suivi ---------- */
 let openReq = '';
+const tOpen = { x: true };
 function drawTrack() {
   const el = $('t-track'); if (el.hidden) return;
   if (el.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   const done = REQ.filter(q => CNT[q.k] >= q.n).length; let c = '';
-  el.innerHTML = `<div class="big100"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
-<p class="mute" style="margin-top:10px">Total calculé au prorata de chaque exigence, avec les poids relevés dans le jeu. Le jeu peut arrondir autrement.</p><button type="button" class="btn wide" data-help="*">${ico('help')}Méthodes et astuces</button>` +
+  const grp = c => TROPHY.filter(t => t.c === c), got = c => grp(c).filter(t => TD[t.k]).length;
+  const fold = (c, t, p) => `<details class="tg" id="tg-${c}"${tOpen[c] ? ' open' : ''}><summary><span>${t}</span><em>${got(c)}/${grp(c).length}</em></summary><p class="mute">${p}</p>${grp(c).sort((a, b) => !!TD[a.k] - !!TD[b.k]).map(tRow).join('')}</details>`;
+  el.innerHTML = `<div class="big100"><b>${TN}</b><span class="mute">trophées sur 54 avant le platine</span></div><div class="bar"><i style="width:${TN / 54 * 100}%"></i></div>
+<button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button>` +
+    fold('x', 'À faire en plus du 100 %', 'Ces trophées ne viennent pas tout seuls en suivant la liste du 100 %.') + fold('l', 'Avec la liste du 100 %', 'Ils tombent en avançant dans la liste ci-dessous.') + fold('h', 'Avec l\'histoire', 'Impossible de les manquer.') +
+    `<h2 style="margin-top:26px">Liste du 100 %</h2><div class="big100 sm"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
+<p class="mute" style="margin-top:10px">Le platine la demande en entier, avec le trophée « A Long Road ». Total calculé au prorata, le jeu peut arrondir autrement.</p>` +
     REQ.map(q => {
       const n = CNT[q.k], ok = n >= q.n, h = q.c !== c ? `<h3>${c = q.c}</h3>` : '', u = q.money ? ' $' : q.story ? ' %' : '';
       return `${h}<div class="req${ok ? ' ok' : ''}"><button type="button" data-req="${q.k}" aria-expanded="${openReq === q.k}"><span><b>${esc(q.t)}</b><small>vaut ${q.w} %</small></span><span class="c">${nf(n)}${u} / ${nf(q.n)}${u}</span><span class="bar"><i style="width:${Math.min(100, n / q.n * 100)}%"></i></span></button>${openReq === q.k ? more(q) : ''}</div>`;
     }).join('') + `<h3>Sauvegarde</h3><p class="mute" id="sync"></p>
 <details id="bk"><summary>Copier ou restaurer ma progression</summary><textarea id="bkt" aria-label="Code de sauvegarde" placeholder="Colle ici un code de sauvegarde"></textarea><div class="row" style="margin-top:8px"><button class="btn grow" type="button" id="bkc">${ico('copy')}Copier</button><button class="btn grow" type="button" id="bkr">Restaurer</button></div></details>
-<p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Icônes Lucide, carte MapLibre.</p>`;
+<p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Trophées recoupés entre PowerPyx et ProgressBar, au 27 décembre 2026. Icônes Lucide, carte MapLibre.</p>`;
   showSync();
 }
 /* ---------- aide par activité ---------- */
 const helpKey = k => typeof HELP[k] === 'string' ? HELP[k] : HELP[k] ? k : '';
-const helpOf = p => p.k in KIND && KIND[p.k][2] !== 'Hors 100 %' && helpKey(p.k) || helpKey(p.r);
+const helpOf = p => p.k === 'trophy' || p.k === 'randy' || p.k === 'kittylab' || p.k === 'stranger' ? 't-' + trophyOf(p) : p.k in KIND && KIND[p.k][2] !== 'Hors platine' && helpKey(p.k) || helpKey(p.r);
 const helpBtn = (k, t) => k ? `<button type="button" class="btn${t === 'grow' ? ' wide' : ''}" data-help="${k}">${ico('help')}Comment faire</button>` : '';
 const helpT = k => HELP[k].t || RQ[k].t;
 let helpFrom = null, helpList = false;
@@ -287,13 +326,38 @@ function openHelp(k, back) {
   const head = t => `<header>${helpList ? `<button type="button" class="btn sq" data-help="*" aria-label="Toutes les aides">${ico('back')}</button>` : ''}<h2 id="helpT" tabindex="-1">${esc(t)}</h2><button type="button" class="btn sq" id="hx" aria-label="Fermer l'aide">${ico('x')}</button></header>`;
   if (!k) {
     const row = x => `<button type="button" class="hit" data-help="${x}" data-back="1"><span class="grow"><b>${esc(helpT(x))}</b></span>${ico('next')}</button>`;
-    d.innerHTML = `<div class="in">${head('Méthodes et astuces')}<div class="scroll">${[...new Set(REQ.map(q => q.c))].map(c => `<h3>${c}</h3>` + REQ.filter(q => q.c === c && HELP[q.k]).map(q => row(q.k)).join('') + (c === 'Activités' ? EXTRA.map(row).join('') : '')).join('')}</div></div>`;
+    d.innerHTML = `<div class="in">${head('Méthodes et astuces')}<div class="scroll"><h3>Trophées à faire en plus</h3>${TROPHY.filter(t => t.c === 'x').map(t => row('t-' + t.k)).join('')}${[...new Set(REQ.map(q => q.c))].map(c => `<h3>${c}</h3>` + REQ.filter(q => q.c === c && HELP[q.k]).map(q => row(q.k)).join('') + (c === 'Activités' ? EXTRA.map(row).join('') : '')).join('')}</div></div>`;
   } else {
     d.innerHTML = `<div class="in">${head(helpT(k))}<div class="scroll">${ul('Méthode', h.m, 'ol')}${h.c ? `<h3>Commandes</h3><table><thead><tr><th>Action</th><th>PS5</th><th>Xbox</th></tr></thead><tbody>${h.c.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table>` : ''}${ul('Astuces', h.a, 'ul')}<p class="mute src">Résumé de plusieurs guides de joueurs, au 27 décembre 2026. Une mise à jour du jeu peut changer un détail.</p></div></div>`;
   }
   d.hidden = false; $('helpT').focus({ preventScroll: true });
 }
 function closeHelp() { $('help').hidden = true; if (helpFrom && helpFrom.isConnected) helpFrom.focus({ preventScroll: true }); }
+
+/* ---------- trophées dans le suivi ---------- */
+let openT = '';
+const GRADE = ['', ['Or', '#b98a00'], ['Argent', '#74808f'], ['Bronze', '#a8643a']];
+function tRow(t) {
+  const q = t.q && Object.keys(t.q)[0], n = t.need ? [partsOf(t), t.need] : t.k === 'pma' ? [Math.max(0, 18 - medLeft() * 2), 18] : q ? [CNT[q], t.q[q]] : t.k === 'road' ? [Math.floor(TOTAL), 100] : null, on = !!TD[t.k];
+  return `<div class="tro${on ? ' done' : ''}"><button type="button" class="go" data-tro="${t.k}" aria-expanded="${openT === t.k}"><span class="dot" style="background:${GRADE[t.g][1]}" aria-label="${GRADE[t.g][0]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${n && !on ? `<span class="tp"><span class="bar"><i style="width:${Math.min(100, n[0] / n[1] * 100)}%"></i></span><small>${nf(Math.min(...n))}/${nf(n[1])}</small></span>` : ''}</span></button><button type="button" class="tick" data-got="${t.k}" aria-pressed="${on}" aria-label="Trophée ${esc(t.n)} obtenu">${ico('check')}</button>${openT === t.k ? tMore(t) : ''}</div>`;
+}
+function tMore(t) {
+  const pin = BY['trophy-' + t.k] || t.at && BY[t.at[0]], q = t.q && RQ[Object.keys(t.q)[0]];
+  let h = '<div class="more">';
+  if (t.parts) h += `<div class="sets">${Object.keys(t.parts).map(k => `<div><span>${esc(t.parts[k])}</span><button type="button" class="tick" data-part="${t.k}:${k}" aria-pressed="${!!val('tp:' + t.k + ':' + k, 0)}" aria-label="${esc(t.parts[k])}, fait">${ico('check')}</button></div>`).join('')}</div>`;
+  if (t.c === 'h') h += '<p class="mute">Se coche tout seul quand tu avances ton chapitre dans l\'onglet Tracer.</p>';
+  else if (!t.m) h += `<p class="mute">${t.k === 'master' ? 'Pêche, chasse, golf, tir, billard, basket, jeu vidéo, course et un exemplaire de chaque type de cascade. La liste du 100 % te les fait presque tous faire.' : 'Avance tout seul avec la liste du 100 %. Coche-le si ta console te l\'a déjà donné.'}</p>`;
+  h += `<div class="row helps">${t.m ? helpBtn('t-' + t.k, 'grow') : q && HELP[q.k] ? helpBtn(q.k, 'grow') : ''}${t.help ? `<button type="button" class="btn wide" data-help="${t.help}">${ico('fishing')}Pêche</button>` : ''}</div>`;
+  if (pin || t.show) h += `<div class="row"><button type="button" class="btn grow" data-where="${t.k}">Voir sur la carte</button></div>`;
+  return h + '</div>';
+}
+function toggleT(k) {
+  const t = TR[k], on = !TD[k], id = 'trophy-' + k;
+  if (!on && tAuto(t)) return toast('Trophée déduit de ta progression.');
+  setVal('t:' + k, on ? 1 : 0); if (BY[id] && has(id) !== on) setFound(id, on);
+  toast(on ? 'Trophée obtenu : ' + t.n : 'Trophée remis à faire'); refresh();
+}
+const viewSeg = () => `<div class="seg" data-v0="1">${[['plat', 'Utile au platine'], ['all', 'Tout']].map(o => `<button type="button" data-view="${o[0]}" aria-pressed="${plat() === (o[0] === 'plat')}">${o[1]}</button>`).join('')}</div>`;
 
 function more(q) {
   const n = CNT[q.k], pins = REQP[q.k] || (q.from && REQP[q.from]);
@@ -307,7 +371,8 @@ function more(q) {
 }
 
 /* ---------- onglet carte ---------- */
-const layersOn = () => conf('on', null) || Object.keys(KIND).filter(k => !['Hors 100 %', 'Pratique'].includes(KIND[k][2]));
+const onKey = () => plat() ? 'onp' : 'on'; // chaque vue garde ses propres filtres
+const layersOn = () => conf(onKey(), null) || Object.keys(KIND).filter(k => plat() || !['Hors platine', 'Pratique'].includes(KIND[k][2]));
 let query = '', KC = {};
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function drawMapTab() {
@@ -319,15 +384,18 @@ function drawMapTab() {
   const on = new Set(layersOn());
   if (query.trim().length > 1) {
     const w = fold(query).split(/\s+/).filter(Boolean), hits = [];
-    for (const p of PINS) { if (!p.s) p.s = fold(p.n + ' ' + KIND[p.k][0] + ' ' + p.d); if (w.every(x => p.s.includes(x))) { hits.push(p); if (hits.length > 60) break; } }
-    $('res').innerHTML = hits.length ? hits.slice(0, 60).map(p => `<button type="button" class="hit" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${esc(p.n)}</b><small>${esc(KIND[p.k][0])}${has(p.id) ? ', fait' : ''}</small></span></button>`).join('') + (hits.length > 60 ? '<p class="mute">Précise ta recherche pour voir la suite.</p>' : '') : '<p class="mute" style="margin-top:12px">Aucun lieu trouvé. Essaie un mot plus court.</p>';
+    for (const p of PINS) { if (!onMap(p)) continue; if (!p.s) p.s = fold(p.n + ' ' + KIND[p.k][0] + ' ' + p.d); if (w.every(x => p.s.includes(x))) { hits.push(p); if (hits.length > 60) break; } }
+    $('res').innerHTML = (hits.length ? hits.slice(0, 60).map(p => `<button type="button" class="hit" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${esc(p.n)}</b><small>${esc(KIND[p.k][0])}${has(p.id) ? ', fait' : ''}</small></span></button>`).join('') + (hits.length > 60 ? '<p class="mute">Précise ta recherche pour voir la suite.</p>' : '') : '<p class="mute" style="margin-top:12px">Aucun lieu trouvé. Essaie un mot plus court.</p>') + (plat() ? '<button type="button" class="btn wide" data-view="all" style="margin-top:12px">Chercher aussi hors platine</button>' : '');
     return;
   }
-  let h = `<div class="row" style="margin-top:12px"><button type="button" class="btn grow" id="hidef" aria-pressed="${!!conf('hide', 0)}">${conf('hide', 0) ? 'Montrer les lieux faits' : 'Masquer les lieux faits'}</button></div>`;
+  let h = `<div style="margin-top:12px">${viewSeg()}</div><p class="mute" style="margin:8px 0 0">${plat() ? 'Seuls les lieux encore utiles au platine sont affichés. Ils disparaissent dès que leur objectif est atteint.' : 'Tous les lieux connus, même ceux qui ne servent pas au platine.'}</p><div class="row" style="margin-top:12px"><button type="button" class="btn grow" id="hidef" aria-pressed="${!!conf('hide', 0)}">${conf('hide', 0) ? 'Montrer les lieux faits' : 'Masquer les lieux faits'}</button></div>`;
+  if (conf(onKey(), null)) h += '<div class="row" style="margin-top:8px"><button type="button" class="btn grow" id="onreset">Remettre l\'affichage normal</button></div>';
   if (R) h += `<div class="row" style="margin-top:8px"><button type="button" class="btn grow" id="onlyr">${conf('only', 1) ? 'Montrer aussi les autres lieux' : 'Montrer seulement l\'itinéraire'}</button></div>`;
+  const V = {}; for (const p of PINS) if (onMap(p)) { const v = V[p.k] = V[p.k] || [0, 0]; v[1]++; if (has(p.id)) v[0]++; }
   for (const g of [...new Set(Object.values(KIND).map(k => k[2]))]) {
-    const ks = Object.keys(KIND).filter(k => KIND[k][2] === g && KC[k]), all = ks.every(k => on.has(k));
-    h += `<div class="gh"><h3>${g}</h3><button type="button" data-g="${esc(g)}">${all ? 'Tout masquer' : 'Tout afficher'}</button></div>` + ks.map(k => { let f = 0; for (const p of KC[k]) if (has(p.id)) f++; return `<button type="button" class="kind" data-k="${k}" aria-pressed="${on.has(k)}"><span class="dot" style="background:${KIND[k][1]}">${ico(k)}</span><span>${esc(KIND[k][0])}</span><em>${f}/${KC[k].length}</em></button>`; }).join('');
+    const ks = Object.keys(KIND).filter(k => KIND[k][2] === g && V[k]), all = ks.every(k => on.has(k));
+    if (!ks.length) continue;
+    h += `<div class="gh"><h3>${g}</h3><button type="button" data-g="${esc(g)}">${all ? 'Tout masquer' : 'Tout afficher'}</button></div>` + ks.map(k => { const [f, n] = V[k]; return `<button type="button" class="kind" data-k="${k}" aria-pressed="${on.has(k)}"><span class="dot" style="background:${KIND[k][1]}">${ico(k)}</span><span>${esc(KIND[k][0])}</span><em>${f}/${n}</em></button>`; }).join('');
   }
   $('res').innerHTML = h;
 }
@@ -345,10 +413,11 @@ function drawCard() {
   const c = $('card'), p = sel && BY[sel];
   c.hidden = !p; if (!p) return;
   const k = KIND[p.k], q = RQ[p.r];
-  const tail = q ? (q.w + ' % du jeu avec ' + q.t.toLowerCase()) : p.r === '' && k[2] === 'Pratique' ? '' : 'ne compte pas pour le 100 %';
+  const tk = trophyOf(p), t = p.k !== 'arcade' && p.k !== 'meditation' && TR[tk], req = q && q.k !== 'trophy';
+  const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Pratique' ? '' : 'Ne sert pas au platine';
   c.innerHTML = `<header><span class="dot" style="background:${k[1]}">${ico(p.k)}</span><div><h2>${esc(p.n)}</h2><small class="mute">${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small></div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
-${p.d ? `<p>${esc(p.d)}</p>` : ''}${tail ? `<p class="mute" style="margin:0">${q ? 'Compte pour : ' + esc(q.t) + ' (' + q.w + ' %)' : 'Ne compte pas pour le 100 %'}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
-<div class="acts">${k[2] !== 'Pratique' ? `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
+${p.d ? `<p>${esc(p.d)}</p>` : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${TD[tk] ? 'Trophée obtenu' : esc(t.d)}</small></span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
+<div class="acts">${k[2] !== 'Pratique' ? `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
 }
 const closeCard = () => { sel = null; $('card').hidden = true; paintSel(); };
 
@@ -366,7 +435,7 @@ function toggle(id) {
   if (on && sel === id) closeCard();
   refresh();
   const n = nextI(); if (R && on && n >= 0 && n !== was && map && !wide()) focusLeg(n);
-  if (R && on && n < 0 && was >= 0) toast('Session terminée. Tu es à ' + pc(TOTAL) + ' %.');
+  if (R && on && n < 0 && was >= 0) toast('Session terminée. ' + headline() + '.');
 }
 function focusLeg(i) {
   const l = R.legs[i].p, b = new maplibregl.LngLatBounds(); for (let j = 0; j < l.length; j += 2) b.extend(LL(l[j], l[j + 1]));
@@ -413,6 +482,15 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.t) return go(d.t);
   if (d.help) return d.help === '*' ? openHelp('') : openHelp(d.help, d.back);
+  if (d.view) { setConf('view', d.view); refresh(); return; }
+  if (d.tro) { openT = openT === d.tro ? '' : d.tro; return drawTrack(); }
+  if (d.got) return toggleT(d.got);
+  if (d.part) { const k = 'tp:' + d.part; setVal(k, val(k, 0) ? 0 : 1); return refresh(); }
+  if (d.where) {
+    const t = TR[d.where], id = BY['trophy-' + t.k] ? 'trophy-' + t.k : t.at && t.at[0];
+    if (t.show) { setConf(onKey(), t.show); setConf('only', 0); } else setConf(onKey(), [...new Set([...layersOn(), BY[id].k])]);
+    refresh(); pos('peek'); return id && !(t.show && t.show[0] !== 'trophy') ? openPin(id, true) : fitAll();
+  }
   if (d.tick) return toggle(d.tick);
   if (d.pin) return openPin(d.pin, true);
   if (d.skip) { R.skip[d.skip] = 1; saveRoute(); refresh(); const n = nextI(); if (n >= 0 && map) focusLeg(n); return; }
@@ -423,10 +501,10 @@ document.addEventListener('click', e => {
   if (d.req) { openReq = openReq === d.req ? '' : d.req; return drawTrack(); }
   if (d.set) { const i = d.set.indexOf(':'), r = d.set.slice(0, i), s = d.set.slice(i + 1), o = setInfo(r, s); if (o.ok && !o.man) return toast('Série complète grâce aux lieux cochés.'); setVal('set:' + d.set, o.man ? 0 : 1); return refresh(); }
   if (d.step) { const q = RQ[openReq], st = q.money ? 5000 : 1; setCount(q, CNT[q.k] + st * d.step); return refresh(); }
-  if (d.show) { const k = RQ[d.show].from || d.show; setConf('on', [...new Set(REQP[k].map(p => p.k))]); setConf('only', 0); refresh(); pos('peek'); return fitAll(); }
+  if (d.show) { const k = RQ[d.show].from || d.show; setConf(onKey(), [...new Set(REQP[k].map(p => p.k))]); setConf('only', 0); refresh(); pos('peek'); return fitAll(); }
   if (d.trace) { setConf('what', [d.trace]); if (R) { R = null; saveRoute(); } return go('route'); }
-  if (d.k) { const s = new Set(layersOn()); s.has(d.k) ? s.delete(d.k) : s.add(d.k); setConf('on', [...s]); if (R) setConf('only', 0); return refresh(); }
-  if (d.g) { const s = new Set(layersOn()), ks = Object.keys(KIND).filter(k => KIND[k][2] === d.g && KC[k]), all = ks.every(k => s.has(k)); ks.forEach(k => all ? s.delete(k) : s.add(k)); setConf('on', [...s]); if (R) setConf('only', 0); return refresh(); }
+  if (d.k) { const s = new Set(layersOn()); s.has(d.k) ? s.delete(d.k) : s.add(d.k); setConf(onKey(), [...s]); if (R) setConf('only', 0); return refresh(); }
+  if (d.g) { const s = new Set(layersOn()), ks = Object.keys(KIND).filter(k => KIND[k][2] === d.g && KC[k]), all = ks.every(k => s.has(k)); ks.forEach(k => all ? s.delete(k) : s.add(k)); setConf(onKey(), [...s]); if (R) setConf('only', 0); return refresh(); }
   switch (b.id) {
     case 'pct': return go('track');
     case 'findBtn': go('map'); pos('full'); return $('q').focus();
@@ -442,6 +520,7 @@ document.addEventListener('click', e => {
     case 'hx': return closeHelp();
     case 'undo': { const f = undo; $('toast').hidden = true; return f && f(); }
     case 'hidef': setConf('hide', conf('hide', 0) ? 0 : 1); return refresh();
+    case 'onreset': setConf(onKey(), null); return refresh();
     case 'onlyr': setConf('only', conf('only', 1) ? 0 : 1); return refresh();
     case 'bkc': { const t = JSON.stringify(S); $('bkt').value = t; const no = () => { $('bkt').select(); toast('Code affiché : copie-le à la main.'); }; return navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('Sauvegarde copiée.'), no) : no(); }
     case 'bkr': try {
@@ -460,14 +539,14 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && /^(num|q)$/.test(e.target.id)) e.target.blur(); if (e.key === 'Escape') { if (!$('help').hidden) closeHelp(); else if (sel) closeCard(); } });
 document.addEventListener('input', e => { if (e.target.id === 'q') { query = e.target.value; drawMapTab(); } });
-document.addEventListener('toggle', e => { if (e.target.id === 'fine') fineOpen = e.target.open; }, true);
+document.addEventListener('toggle', e => { if (e.target.id === 'fine') fineOpen = e.target.open; if (/^tg-/.test(e.target.id)) tOpen[e.target.id.slice(3)] = e.target.open; }, true);
 $('help').addEventListener('click', e => { if (e.target.id === 'help') closeHelp(); });
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 function refresh() {
   if (!PINS.length) return;
   compute();
-  $('pct').firstElementChild.textContent = pc(TOTAL) + ' %'; $('pct').querySelector('i').style.width = TOTAL + '%';
+  $('pct').firstElementChild.innerHTML = plat() ? ico('trophy') + TN + '/54' : pc(TOTAL) + ' %'; $('pct').querySelector('i').style.width = (plat() ? TN / 54 * 100 : TOTAL) + '%';
   drawRoute(); drawNext(); drawTrack(); drawMapTab(); if (sel) drawCard();
   if (P === 'peek') pos('peek', true);
   paint();
@@ -516,7 +595,7 @@ const src = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
 function paint() {
   if (!ready) return;
   const on = new Set(layersOn()), hide = conf('hide', 0), only = R && conf('only', 1), inR = R ? new Set(R.ids) : null;
-  const vis = PINS.filter(p => inR && inR.has(p.id) ? false : !only && on.has(p.k) && !(hide && has(p.id)));
+  const vis = PINS.filter(p => inR && inR.has(p.id) ? false : !only && on.has(p.k) && onMap(p) && !(hide && has(p.id)));
   const key = vis.length + '|' + vis.reduce((a, p) => (a * 31 + p.i * 2 + (has(p.id) ? 1 : 0)) % 1000000007, 7);
   if (key !== lastPins) { lastPins = key; src('pins', FC(vis.map(p => ({ type: 'Feature', properties: { i: p.i, c: has(p.id) ? '#9a8c9c' : KIND[p.k][1], m: 'k-' + p.k + (has(p.id) ? '-f' : '') }, geometry: { type: 'Point', coordinates: p.ll } })))); }
   const n = nextI(), L = [], N = [];

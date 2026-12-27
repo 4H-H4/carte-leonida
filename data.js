@@ -40,23 +40,25 @@ const REQ = [
 const CARDSETS = { 'Vice City Flamingos': 24, 'Vice City Narcos': 24, 'Vice City Manatees': 24, 'Vice City Club De Futbol': 30, 'Liberty City Swingers': 24, 'Liberty City Penetrators': 24, 'Liberty City Wrath': 24, 'Los Santos Corkers': 24, 'Los Santos Panic': 24, 'Los Santos Pounders': 24, 'Backyard Wrestling': 12, 'Americas Next Top Hooker': 24, 'Delights': 18, 'Jack Of Hearts': 36, 'Nine1nine': 36, 'Legends Of Ratface': 36, 'Right Wing': 36, 'Ed Comics': 36 };
 // types de lieux : nom, couleur, groupe
 const KIND = {
+  trophy: ['Lieux de trophées', '#b5179e', 'Trophées'], stranger: ['Inconnus à aider', '#5b6bd6', 'Trophées'], randy: ['Liste de Randy', '#c2571a', 'Trophées'],
   gang: ['Opérations de gangs', '#c8324a', 'Braquages'], bank: ['Banques', '#b8860b', 'Braquages'], payday: ['Payday Loans', '#a8622a', 'Braquages'],
   smash: ['Smash \'n\' Grabs', '#e07b1a', 'Braquages'], store: ['Commerces', '#3d8fb5', 'Braquages'],
-  card: ['Cartes', '#d99a00', 'Objets du 100 %'], flamingo: ['Flamants à cocaïne', '#ef5f9a', 'Objets du 100 %'], waink: ['Scans WAiNK', '#3f9e52', 'Objets du 100 %'],
-  magazine: ['Magazines et styles', '#9252c7', 'Objets du 100 %'], bookswap: ['Échanges de livres', '#7a3fbe', 'Objets du 100 %'], watch: ['Montres de luxe', '#6f7f8f', 'Objets du 100 %'],
-  playlist: ['Playlists uniques', '#d2583c', 'Objets du 100 %'], underwater: ['Découvertes sous-marines', '#1f7fd0', 'Objets du 100 %'], treasure: ['Trésors de Kenton', '#b98200', 'Objets du 100 %'],
+  card: ['Cartes', '#d99a00', 'Objets'], flamingo: ['Flamants à cocaïne', '#ef5f9a', 'Objets'], waink: ['Scans WAiNK', '#3f9e52', 'Objets'],
+  magazine: ['Magazines et styles', '#9252c7', 'Objets'], bookswap: ['Échanges de livres', '#7a3fbe', 'Objets'], watch: ['Montres de luxe', '#6f7f8f', 'Objets'],
+  playlist: ['Playlists uniques', '#d2583c', 'Objets'], underwater: ['Découvertes sous-marines', '#1f7fd0', 'Objets'], treasure: ['Trésors de Kenton', '#b98200', 'Objets'],
   hoop: ['Paniers de basket', '#ee7a12', 'Activités'], meditation: ['Méditations', '#2aa5c4', 'Activités'], race: ['Courses', '#0e9f7c', 'Activités'], medal: ['Défis de course', '#0b7f86', 'Activités'],
   drone: ['Courses de drones', '#4b8fb8', 'Activités'], range: ['Stands de tir', '#6b7480', 'Activités'], arcade: ['Bornes d\'arcade', '#7d74d8', 'Activités'], pool: ['Billard', '#2f7d5b', 'Activités'], golf: ['Mini-golfs', '#5b9a3c', 'Activités'], bret: ['Chasses de Bret', '#6d8a4c', 'Activités'],
   stunt: ['Sauts', '#dd3a5e', 'Cascades'], bridge: ['Sous les ponts', '#4361d8', 'Cascades'], knife: ['Entre les immeubles', '#3b7fe0', 'Cascades'], basejump: ['BASE jumps', '#5a55d6', 'Cascades'],
   safehouse: ['Planques et garages', '#c79a00', 'Pratique'], fence: ['Receleurs et Pay \'n\' Spray', '#7f6f80', 'Pratique'], ammu: ['Ammu-Nation', '#a33b3b', 'Pratique'], heli: ['Héliports et aéroports', '#2b7fa8', 'Pratique'], marina: ['Marinas', '#2b8fa0', 'Pratique'],
-  package: ['Colis cachés', '#d98a00', 'Hors 100 %'], meteorite: ['Météorites', '#a3218f', 'Hors 100 %'], loot: ['Coffres jaunes', '#c9a800', 'Hors 100 %'], safe: ['Coffres-forts', '#a88516', 'Hors 100 %'], scoop: ['Conteneurs SCOOP', '#e07400', 'Hors 100 %'],
-  towatm: ['DAB remorquables', '#1f9e92', 'Hors 100 %'], doubloon: ['Doublons', '#b07f4a', 'Hors 100 %'], streetart: ['Street art Ahol', '#0a9f80', 'Hors 100 %'], mural: ['Fresques 1010', '#e04f7c', 'Hors 100 %'], bottle: ['Messages en bouteille', '#2d9fc0', 'Hors 100 %'],
-  clothing: ['Vêtements', '#d86c6a', 'Hors 100 %'], weapon: ['Armes', '#6c7a89', 'Hors 100 %'], vehicle: ['Véhicules remarquables', '#d21f72', 'Hors 100 %'], kittylab: ['Labos Kitty Litter', '#a04fd0', 'Hors 100 %'], easteregg: ['Easter eggs', '#6fa045', 'Hors 100 %'], fishing: ['Pêche', '#0f93b5', 'Hors 100 %'], mission: ['Missions secondaires', '#8a5bd0', 'Hors 100 %'],
+  package: ['Colis cachés', '#d98a00', 'Hors platine'], meteorite: ['Météorites', '#a3218f', 'Hors platine'], loot: ['Coffres jaunes', '#c9a800', 'Hors platine'], safe: ['Coffres-forts', '#a88516', 'Hors platine'], scoop: ['Conteneurs SCOOP', '#e07400', 'Hors platine'],
+  towatm: ['DAB remorquables', '#1f9e92', 'Hors platine'], doubloon: ['Doublons', '#b07f4a', 'Hors platine'], streetart: ['Street art Ahol', '#0a9f80', 'Hors platine'], mural: ['Fresques 1010', '#e04f7c', 'Hors platine'], bottle: ['Messages en bouteille', '#2d9fc0', 'Hors platine'],
+  clothing: ['Vêtements', '#d86c6a', 'Hors platine'], weapon: ['Armes', '#6c7a89', 'Hors platine'], vehicle: ['Véhicules remarquables', '#d21f72', 'Hors platine'], kittylab: ['Labos de Tyrone', '#a04fd0', 'Trophées'], easteregg: ['Easter eggs', '#6fa045', 'Hors platine'], fishing: ['Pêche', '#0f93b5', 'Hors platine'], mission: ['Missions secondaires', '#8a5bd0', 'Hors platine'],
 };
 const STOP = { bridge: 10, knife: 12, stunt: 45, basejump: 90, bookswap: 30 };
 const AIRONLY = { bridge: 1, knife: 1 };
 const PRESET = [
   ['Le plus rentable', null],
+  ['Trophées', ['trophy', 'meditation']],
   ['Braquages', ['gang', 'bank', 'payday', 'smash', 'store']],
   ['Objets', ['card', 'waink', 'magazine', 'flamingo', 'playlist', 'style', 'kenton', 'underwater']],
   ['Activités', ['race', 'medal', 'range', 'game', 'pool', 'golf', 'hoop', 'drone', 'meditation', 'bret']],

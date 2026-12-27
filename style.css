@@ -104,6 +104,20 @@ ol.stops{list-style:none;margin:12px 0 0;padding:0}
 #toast button{height:44px;padding:0 12px;color:#ffb3cd;font-weight:700}
 .start{width:26px;height:26px;border-radius:50%;background:#fff;border:7px solid #d81e64;box-shadow:0 1px 6px #0007}
 
+/* trophées */
+#pct b{display:flex;align-items:center;gap:7px}#pct svg{color:var(--hot)}
+.big100.sm b{font-size:32px}
+.tro{border-top:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
+.tro>.go{flex:1;display:flex;gap:12px;align-items:center;text-align:left;padding:10px 0;min-height:64px}
+.tro>.go>span:last-child{flex:1}
+.tro b,.tline b{display:block;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.tro small,.tline small{display:block;color:var(--mute);font-size:14px;line-height:1.3}
+.tro.done .dot{background:var(--sea)!important}.tro.done b{color:var(--mute)}
+.tp{display:flex;align-items:center;gap:10px;margin-top:6px}.tp .bar{flex:1;height:6px}.tp small{font-variant-numeric:tabular-nums}
+.tro .more{flex-basis:100%;padding:0 0 16px}
+.tg{border-top:1px solid var(--line)}.tg>summary{min-height:56px;color:inherit;font-size:18px;font-weight:700}.tg>summary span{flex:1}.tg>summary em{font-style:normal;font-size:16px;font-weight:600;color:var(--sea);font-variant-numeric:tabular-nums}
+.tg>summary::after{content:"";width:8px;height:8px;border:solid var(--mute);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px);margin:0 6px 0 14px}.tg[open]>summary::after{transform:rotate(225deg) translate(-2px,-2px)}
+.tline{display:flex;gap:10px;align-items:center;background:var(--soft);border-radius:14px;padding:10px 12px;margin:0 0 8px}.tline .dot{width:34px;height:34px}.tline .dot svg{width:17px;height:17px}
+
 @media(min-width:860px){
 #sheet{top:0;bottom:0;right:auto;width:400px;height:auto!important;border-radius:0;box-shadow:2px 0 20px #2c12312e}
 #grip{display:none}#tabs{order:-1;border-top:0;border-bottom:1px solid var(--line);padding:10px}#nextbar{padding:12px;border-bottom:1px solid var(--line)}#body,#sheet[data-pos=peek] #body{visibility:visible;padding:14px 16px 20px}
