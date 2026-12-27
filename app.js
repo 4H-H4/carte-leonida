@@ -305,7 +305,7 @@ function drawTrack() {
 <button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button>` +
     fold('x', 'À faire en plus du 100 %', 'Ces trophées ne viennent pas tout seuls en suivant la liste du 100 %.') + fold('l', 'Avec la liste du 100 %', 'Ils tombent en avançant dans la liste ci-dessous.') + fold('h', 'Avec l\'histoire', 'Impossible de les manquer.') +
     `<h2 style="margin-top:26px">Liste du 100 %</h2><div class="big100 sm"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
-<p class="mute" style="margin-top:10px">Le platine la demande en entier, avec le trophée « A Long Road ». Total calculé au prorata, le jeu peut arrondir autrement.</p>` +
+<p class="mute" style="margin-top:10px">Le platine la demande en entier, avec le trophée « Une longue route ». Total calculé au prorata, le jeu peut arrondir autrement.</p>` +
     REQ.map(q => {
       const n = CNT[q.k], ok = n >= q.n, h = q.c !== c ? `<h3>${c = q.c}</h3>` : '', u = q.money ? ' $' : q.story ? ' %' : '';
       return `${h}<div class="req${ok ? ' ok' : ''}"><button type="button" data-req="${q.k}" aria-expanded="${openReq === q.k}"><span><b>${esc(q.t)}</b><small>vaut ${q.w} %</small></span><span class="c">${nf(n)}${u} / ${nf(q.n)}${u}</span><span class="bar"><i style="width:${Math.min(100, n / q.n * 100)}%"></i></span></button>${openReq === q.k ? more(q) : ''}</div>`;
@@ -728,14 +728,16 @@ function refresh() {
 let map = null, ready = false, startM = null;
 const LL = (x, y) => { const mx = .5 + (x / 32 - 512) / 16384, my = .5 + (y / 32 - 512) / 16384; return [mx * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180 / Math.PI]; };
 const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches; };
-const T = () => dark() ? { water: '#0f3341', shallow: '#154453', land: '#2b1c36', sand: '#4a3640', park: '#23393a', urban: '#38264a', paved: '#4a3a5c', building: '#4b3560', rail: '#6d5679', casing: '#1f1329', minor: '#5b4468', street: '#6b5079', main: '#8a6691', highway: '#f0826a', text: '#fdeef0', halo: '#1a1022', link: '#3f8794' }
-  : { water: '#8fd8d2', shallow: '#a9e4dc', land: '#fdeee2', sand: '#ffe2a8', park: '#cfe3ae', urban: '#f9dfd3', paved: '#ead3cc', building: '#efcbbd', rail: '#c9a9a4', casing: '#e8c4b4', minor: '#fff6ef', street: '#ffffff', main: '#ffffff', highway: '#ffab8f', text: '#2c1231', halo: '#fffaf6', link: '#6fbfbd' };
+const T = () => dark() ? { water: '#0f3341', foam: '#2a7080', shallow: '#154453', land: '#2b1c36', sand: '#4a3640', park: '#23393a', urban: '#38264a', paved: '#4a3a5c', building: '#4b3560', rail: '#6d5679', casing: '#1f1329', minor: '#5b4468', street: '#6b5079', main: '#8a6691', highway: '#f0826a', text: '#fdeef0', halo: '#1a1022', link: '#3f8794' }
+  : { water: '#8fd8d2', foam: '#f2fffb', shallow: '#a9e4dc', land: '#fdeee2', sand: '#ffe2a8', park: '#cfe3ae', urban: '#f9dfd3', paved: '#ead3cc', building: '#efcbbd', rail: '#c9a9a4', casing: '#e8c4b4', minor: '#fff6ef', street: '#ffffff', main: '#ffffff', highway: '#ffab8f', text: '#2c1231', halo: '#fffaf6', link: '#6fbfbd' };
 const FC = f => ({ type: 'FeatureCollection', features: f });
 const W = (...a) => ['interpolate', ['exponential', 1.6], ['zoom'], ...a];
 function layers() {
   const t = T(), L = [{ id: 'bg', type: 'background', paint: { 'background-color': t.water } }];
   const fill = (id, c, min) => L.push({ id, type: 'fill', source: 'g-' + id, minzoom: min || 0, paint: { 'fill-color': c, 'fill-antialias': id !== 'building' } });
-  fill('shallow', t.shallow); fill('land', t.land); fill('sand', t.sand); fill('park', t.park); fill('urban', t.urban); fill('paved', t.paved); fill('building', t.building, 6.6);
+  fill('shallow', t.shallow);
+  L.push({ id: 'shore', type: 'line', source: 'g-land', layout: { 'line-join': 'round' }, paint: { 'line-color': t.foam, 'line-width': W(3, 3, 8, 14, 11, 40), 'line-blur': W(3, 2, 8, 8, 11, 24), 'line-opacity': .8 } });
+  fill('land', t.land); fill('sand', t.sand); fill('park', t.park); fill('urban', t.urban); fill('paved', t.paved); fill('building', t.building, 6.6);
   const line = (id, src, k, c, w, min) => L.push({ id, type: 'line', source: src, minzoom: min || 0, ...(k == null ? {} : { filter: ['==', ['get', 'k'], k] }), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c, 'line-width': w } });
   line('rail', 'rail', null, t.rail, W(4, .5, 8, 1.4, 11, 4), 5.2);
   line('c2', 'road', 2, t.casing, W(6, .8, 8, 4, 11, 24), 6.4); line('c1', 'road', 1, t.casing, W(4.5, .8, 8, 6, 11, 32), 5);
@@ -769,7 +771,7 @@ function paint() {
   const on = new Set(layersOn()), hide = conf('hide', 0), only = R && conf('only', 1), inR = R ? new Set(R.ids) : null;
   const vis = PINS.filter(p => inR && inR.has(p.id) ? false : p.id === sel || !only && on.has(p.k) && onMap(p) && !(hide && has(p.id)));
   const key = vis.length + '|' + vis.reduce((a, p) => (a * 31 + p.i * 2 + (has(p.id) ? 1 : 0)) % 1000000007, 7);
-  if (key !== lastPins) { lastPins = key; src('pins', FC(vis.map(p => ({ type: 'Feature', properties: { i: p.i, c: has(p.id) ? '#9a8c9c' : KIND[p.k][1], m: 'k-' + p.k + (has(p.id) ? '-f' : '') }, geometry: { type: 'Point', coordinates: p.ll } })))); }
+  if (key !== lastPins) { lastPins = key; const nb = {}; for (const p of vis) nb[p.k] = (nb[p.k] || 0) + 1; /* vus de loin, les lieux rares passent devant */ src('pins', FC(vis.map(p => ({ type: 'Feature', properties: { i: p.i, o: nb[p.k] + (has(p.id) ? 1e4 : 0), c: has(p.id) ? '#9a8c9c' : KIND[p.k][1], m: 'k-' + p.k + (has(p.id) ? '-f' : '') }, geometry: { type: 'Point', coordinates: p.ll } })))); }
   const n = nextI(), L = [], N = [];
   if (R) {
     R.legs.forEach((l, i) => { const c = []; for (let j = 0; j < l.p.length; j += 2) c.push(LL(l.p[j], l.p[j + 1])); L.push({ type: 'Feature', properties: { s: i === n ? 2 : i < n || n < 0 ? 0 : 1 }, geometry: { type: 'LineString', coordinates: c } }); });
@@ -804,7 +806,8 @@ async function initMap(base) {
     style: { version: 8, sources: src0, layers: [...layers(),
       { id: 'rc', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': W(4, 4, 8, 9, 11, 16), 'line-opacity': ['match', ['get', 's'], 0, .25, .95] } },
       { id: 'rl', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 's'] }, paint: { 'line-color': ['match', ['get', 's'], 2, '#d81e64', 1, '#7a2f8f', '#9a8c9c'], 'line-width': W(4, 2.2, 8, 5.5, 11, 10), 'line-opacity': ['match', ['get', 's'], 0, .5, 1] } },
-      { id: 'dots', type: 'circle', source: 'pins', maxzoom: 7.4, paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 2, 5.5, 3.4, 7.4, 6.5], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3.5, .5, 7, 1.4] } },
+      { id: 'dots', type: 'circle', source: 'pins', maxzoom: 7.4, paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 1.5, 5.5, 3, 7.4, 6.5], 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4, .7, 6.5, 1], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4, .5, 6.5, 1], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3.5, .5, 7, 1.4] } },
+      { id: 'far', type: 'symbol', source: 'pins', maxzoom: 7.4, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-ignore-placement': false, 'icon-padding': 3, 'symbol-sort-key': ['get', 'o'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 3.5, .56, 7.4, .72] } },
       { id: 'lab', type: 'symbol', source: 'lab', maxzoom: 8.5, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-padding': 6 } },
       { id: 'sel', type: 'circle', source: 'sel', paint: { 'circle-radius': 24, 'circle-color': '#d81e64', 'circle-opacity': .28, 'circle-stroke-color': '#d81e64', 'circle-stroke-width': 3 } },
       { id: 'ic', type: 'symbol', source: 'pins', minzoom: 7.4, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 7.4, .72, 9, 1] } },
@@ -816,8 +819,8 @@ async function initMap(base) {
   map.on('click', e => {
     if (picking) { const m = maplibregl.MercatorCoordinate.fromLngLat(e.lngLat); setStart([Math.round(((m.x - .5) * 16384 + 512) * 32), Math.round(((m.y - .5) * 16384 + 512) * 32)]); if (R) { R = null; saveRoute(); } go('route'); pos('mid'); refresh(); return; }
     const { x, y } = e.point, r = 16;
-    const f = map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['stops', 'ic', 'dots'] });
-    let b = null, bd = 1e9; for (const q of f) { const p = PINS[q.properties.i], s = map.project(p.ll), d = Math.hypot(s.x - x, s.y - y) - (q.layer.id === 'stops' ? 6 : 0); if (d < bd) { bd = d; b = p; } }
+    const f = map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['stops', 'ic', 'far', 'dots'] });
+    let b = null, bd = 1e9; for (const q of f) { const p = PINS[q.properties.i], s = map.project(p.ll), d = Math.hypot(s.x - x, s.y - y) - (q.layer.id === 'stops' ? 6 : q.layer.id === 'far' ? 5 : 0); if (d < bd) { bd = d; b = p; } }
     if (b) openPin(b.id); else { if (sel) closeCard(); if (!wide() && P !== 'peek') pos('peek'); }
   });
   const show = async () => {
