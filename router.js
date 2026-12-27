@@ -148,50 +148,107 @@
       route = o;
     }
     const len = () => { let t = 0; for (let i = 1; i < route.length; i++) t += m(route[i - 1], route[i]) + P[route[i]].s; return t; };
-    function improve(ms) {
-      const end = Date.now() + ms, L = route.length;
+    /* meilleur ordre d'un ensemble d'arrêts fixé. Jusqu'à 16 arrêts : toutes les possibilités (Held-Karp), donc le vrai minimum.
+       Au-delà : améliorations locales, puis secousses répétées en gardant le meilleur ordre trouvé. */
+    function exact() {
+      const L = route.length - 1, F = 1 << L, D = new Float64Array(F * L).fill(Infinity), B = new Int8Array(F * L).fill(-1), at = i => route[i + 1];
+      for (let i = 0; i < L; i++) D[(1 << i) * L + i] = m(0, at(i));
+      for (let S = 1; S < F; S++) for (let i = 0; i < L; i++) {
+        const d = D[S * L + i]; if (d === Infinity) continue;
+        for (let j = 0; j < L; j++) if (!(S >> j & 1)) { const k = (S | 1 << j) * L + j, t = d + m(at(i), at(j)); if (t < D[k]) { D[k] = t; B[k] = i; } }
+      }
+      let e = 0; for (let i = 1; i < L; i++) if (D[(F - 1) * L + i] < D[(F - 1) * L + e]) e = i;
+      const o = []; for (let S = F - 1, i = e; i >= 0;) { o.push(at(i)); const q = B[S * L + i]; S ^= 1 << i; i = q; }
+      route = [0, ...o.reverse()];
+    }
+    function local(r, end) {
+      const L = r.length;
       let ok = true;
       while (ok && Date.now() < end) {
         ok = false;
         for (let i = 1; i < L - 1; i++) {                       // 2-opt
           for (let j = i + 1; j < L; j++) {
-            const a = route[i - 1], b = route[i], c = route[j], d = j + 1 < L ? route[j + 1] : -1;
+            const a = r[i - 1], b = r[i], c = r[j], d = j + 1 < L ? r[j + 1] : -1;
             const g = m(a, b) + (d < 0 ? 0 : m(c, d)) - m(a, c) - (d < 0 ? 0 : m(b, d));
-            if (g > .01) { for (let x = i, y = j; x < y; x++, y--) { const t = route[x]; route[x] = route[y]; route[y] = t; } ok = true; }
+            if (g > .01) { for (let x = i, y = j; x < y; x++, y--) { const t = r[x]; r[x] = r[y]; r[y] = t; } ok = true; }
           }
           if (Date.now() > end) break;
         }
         for (let k = 1; k <= 3; k++) for (let i = 1; i + k <= L; i++) { // déplacement de blocs
-          const a = route[i - 1], s = route[i], e = route[i + k - 1], z = i + k < L ? route[i + k] : -1;
+          const a = r[i - 1], s = r[i], e = r[i + k - 1], z = i + k < L ? r[i + k] : -1;
           const rem = m(a, s) + (z < 0 ? 0 : m(e, z) - m(a, z));
           let bg = .01, bj = -1, rv = false;
           for (let j = 0; j < L; j++) {
             if (j >= i - 1 && j < i + k) continue;
-            const p = route[j], q = j + 1 < L ? route[j + 1] : -1;
+            const p = r[j], q = j + 1 < L ? r[j + 1] : -1;
             const base = q < 0 ? 0 : m(p, q);
-            const f = rem - (m(p, s) + (q < 0 ? 0 : m(e, q)) - base), r = rem - (m(p, e) + (q < 0 ? 0 : m(s, q)) - base);
+            const f = rem - (m(p, s) + (q < 0 ? 0 : m(e, q)) - base), v = rem - (m(p, e) + (q < 0 ? 0 : m(s, q)) - base);
             if (f > bg) { bg = f; bj = j; rv = false; }
-            if (r > bg) { bg = r; bj = j; rv = true; }
+            if (v > bg) { bg = v; bj = j; rv = true; }
           }
           if (bj >= 0) {
-            const blk = route.splice(i, k); if (rv) blk.reverse();
-            route.splice((bj > i ? bj - k : bj) + 1, 0, ...blk); ok = true;
+            const blk = r.splice(i, k); if (rv) blk.reverse();
+            r.splice((bj > i ? bj - k : bj) + 1, 0, ...blk); ok = true;
           }
           if (Date.now() > end) break;
+        }
+      }
+      return r;
+    }
+    const drive = r => { let t = 0; for (let i = 1; i < r.length; i++) t += m(r[i - 1], r[i]); return t; };
+    let seed = 7; const rnd = k => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648 * k | 0;
+    function improve(ms) {
+      const L = route.length;
+      if (L > 2 && L <= 17) exact();
+      else if (L > 17) {
+        const end = Date.now() + ms;
+        route = local(route, end); let best = drive(route);
+        const max = L < 60 ? 3000 : 600;
+        for (let n = 0; n < max && Date.now() < end; n++) {     // échange de deux tronçons voisins, puis nouvelle descente
+          const w = Math.min(L - 1, 50), o = 1 + rnd(L - w), c = [o + rnd(w), o + rnd(w), o + rnd(w)].sort((a, b) => a - b);
+          if (c[0] === c[1] || c[1] === c[2]) continue;
+          const r = local([...route.slice(0, c[0]), ...route.slice(c[1], c[2]), ...route.slice(c[0], c[1]), ...route.slice(c[2])], end), t = drive(r);
+          if (t < best - .01) { best = t; route = r; }
         }
       }
       next.fill(-1);
       for (let i = 1; i < route.length; i++) next[route[i - 1]] = route[i];
       time = len();
     }
-    fill();
-    for (let r = 0; r < 3; r++) {
-      const k = route.length;
-      improve(r ? 700 : 2500);
-      if (budget === Infinity) break;
-      fill();
-      if (route.length === k) break;
+    /* remplace un arrêt par un autre qui remplit le même objectif en faisant gagner du temps */
+    function swap() {
+      let any = false;
+      for (let x = 1; x < route.length; x++) {
+        const o = route[x], O = P[o], a = route[x - 1], z = x + 1 < route.length ? route[x + 1] : -1;
+        const gain = m(a, o) + (z < 0 ? 0 : m(o, z) - m(a, z)) + O.s;
+        let b = -1, bg = 1, bi = 0;
+        for (let c = 1; c < n; c++) {
+          const Q = P[c];
+          if (inR[c] || Q.q !== O.q || Q.w !== O.w || Q.v < O.v || Q.g && Q.g !== O.g && used.has(Q.g)) continue;
+          for (let y = 0; y < route.length; y++) {
+            if (y === x) continue;
+            const p = route[y], q = y === x - 1 ? z : y + 1 < route.length ? route[y + 1] : -1;
+            const g = gain - Q.s - m(p, c) - (q < 0 ? 0 : m(c, q) - m(p, q));
+            if (g > bg) { bg = g; b = c; bi = p; }
+          }
+        }
+        if (b >= 0) {
+          route.splice(x, 1); route.splice(route.indexOf(bi) + 1, 0, b); inR[o] = 0; inR[b] = 1;
+          if (O.g) used.delete(O.g); if (P[b].g) used.add(P[b].g); any = true;
+        }
+      }
+      return any;
     }
+    fill();
+    for (let r = 0; r < 4; r++) {
+      const k = route.length;
+      improve(r ? 500 : 1500);
+      const sw = swap(); if (sw) improve(400);
+      if (budget === Infinity) { if (!sw) break; continue; }
+      fill();
+      if (route.length === k && !sw) break;
+    }
+    if (budget < Infinity) improve(300);
     return route;
   }
 
@@ -239,7 +296,11 @@
       if (C.length > 420) C = C.map(c => [(euclid(S, c) / (air ? 50 : 18) + c.s + 60) / Math.sqrt(c.v), c]).sort((a, b) => a[0] - b[0]).slice(0, 420).map(x => x[1]);
     } else {
       const [P, M] = cheap(C);
-      C = plan(P, M, q.quotas, Infinity).slice(1).map(i => P[i]);
+      const r = plan(P, M, q.quotas, Infinity), inn = new Set(r);
+      // garde aussi les remplaçants les plus proches du trajet, pour choisir ensuite avec les vrais temps de route
+      const alt = []; for (let c = 1; c < P.length; c++) if (!inn.has(c)) { let d = Infinity; for (const p of r) d = Math.min(d, M[p * P.length + c]); alt.push([d, c]); }
+      alt.sort((a, b) => a[0] - b[0]);
+      C = [...r.slice(1), ...alt.slice(0, Math.max(0, Math.min(200, 420 - r.length))).map(x => x[1])].map(i => P[i]);
       if (tick) tick(.15);
     }
     const P = [S, ...C];

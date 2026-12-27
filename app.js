@@ -235,8 +235,37 @@ async function makeRoute() {
   } catch (e) { toast('Le calcul a échoué. Réessaie avec moins d\'objectifs.'); }
   busyR = false; refresh();
 }
-const saveRoute = () => setVal('route', R ? { ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
+const saveRoute = () => setVal('route', R ? { ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
 let routeAt = 0;
+/* tronçons d'un ordre déjà fixé. at = [rang, x, y, nom] : nouveau départ choisi en cours de route, avant l'arrêt de ce rang */
+async function legsOf(ids, mode, start, at) {
+  const C = ids.map(i => { const p = BY[i]; return { id: i, x: p.x, y: p.y, wet: p.k === 'underwater' || p.k === 'treasure' }; });
+  if (at) C.splice(at[0], 0, { id: '@', x: at[1], y: at[2] });
+  const r = await solve({ start, mode, fixed: 1, cand: C });
+  return at ? r.legs.filter((l, i) => i !== at[0]) : r.legs;
+}
+/* réordonne ce qui reste au plus court : depuis le dernier arrêt fait, ou depuis le point from. Garde exactement les mêmes arrêts */
+let lateR = false;
+async function reorder(from, back) {
+  if (!R || !roadsData) return;
+  const cur = R, tok = ++routeN, by = i => S.f[i] || 0;
+  const done = cur.ids.filter(has).sort((a, b) => by(a) - by(b)), left = cur.ids.filter(i => !doneStop(i)), off = cur.ids.filter(i => cur.skip[i] && !has(i));
+  if (!left.length) return;
+  const last = BY[done[done.length - 1]], p = from || last || { x: cur.start[0], y: cur.start[1] };
+  const Q = {}, C = left.map((id, i) => { Q['r' + i] = 1; const o = BY[id]; return { id, x: o.x, y: o.y, s: 0, v: 1, q: 'r' + i, w: 1, g: '', wet: o.k === 'underwater' || o.k === 'treasure' }; });
+  lateR = true;
+  try {
+    const o = await solve({ start: [p.x, p.y], mode: cur.mode, cand: C, quotas: Q, budget: 0 });
+    if (tok !== routeN || R !== cur) return;
+    const ids = [...done, ...o.ids, ...left.filter(i => !o.ids.includes(i)), ...off], at = from ? [done.length, from.x, from.y, from.n] : null, legs = await legsOf(ids, cur.mode, cur.start, at);
+    if (tok !== routeN || R !== cur) return;
+    R = { ...cur, ids, legs, at }; lateR = false; saveRoute(); refresh();
+    const n = nextI(); if (n >= 0 && map && ready && !wide()) focusLeg(n);
+    if (back) toast(from ? 'Suite recalculée depuis ' + from.n : 'Suite recalculée depuis ta position', () => { R = cur; back(); saveRoute(); refresh(); });
+  } catch (e) { if (tok === routeN) toast('La suite n\'a pas pu être recalculée. Touche « Repartir d\'ici ».'); }
+}
+/* un arrêt fait alors qu'un arrêt d'avant attend encore : l'ordre restant n'est plus le bon */
+const mixed = () => { const n = nextI(); return n >= 0 && R.ids.some((id, i) => i > n && has(id)); };
 async function restoreRoute() {
   const v = val('route'), at = S.m.route && S.m.route[1];
   if (!v || !v.ids || at === routeAt || busyR) return;
@@ -245,10 +274,10 @@ async function restoreRoute() {
   const ps = v.ids.map(i => BY[i]).filter(Boolean); if (!ps.length) return;
   const tok = ++routeN;
   try {
-    const r = await solve({ start: v.start, mode: v.mode, fixed: 1, cand: ps.map(p => ({ id: p.id, x: p.x, y: p.y, wet: p.k === 'underwater' || p.k === 'treasure' })) });
+    const ids = ps.map(p => p.id), at = ids.length === v.ids.length && v.at || null, legs = await legsOf(ids, v.mode, v.start, at);
     if (tok !== routeN) return;
-    R = { ids: r.ids, legs: r.legs, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [], buy: v.buy, fit: v.fit };
-    refresh();
+    R = { ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [], buy: v.buy, fit: v.fit };
+    refresh(); if (mixed()) await reorder();
   } catch (e) {}
 }
 const doneStop = id => has(id) || R.skip[id];
@@ -651,14 +680,15 @@ function cheer() {
   el.firstElementChild.outerHTML = `<span class="medal" style="background:${t ? GRADE[t.g][1] : 'var(--sea)'}">${ico(t ? 'trophy' : 'check')}</span><span><small>${t ? (TN >= 54 ? 'Platine débloqué, bravo !' : ts.length > 1 ? ts.length + ' trophées obtenus' : `Trophée obtenu, ${TN} sur 54`) : 'Exigence terminée'}</small><b>${esc(t ? ts.map(x => x.n).join(', ') : q.t)}</b></span>`;
 }
 function toggle(id) {
-  const on = !has(id), was = nextI(), p = BY[id];
+  const on = !has(id), was = nextI(), p = BY[id], off = on && R && was >= 0 && R.ids.includes(id) && (lateR || R.ids[was] !== id), old = R;
   setFound(id, on);
   if (R && R.buy && R.buy[id]) for (const k of R.buy[id]) setVal(k, on ? 1 : 0);
   if (p.r === 'range' && on) toast('Pense à saisir tes médailles d\'or dans Suivi.', () => { setFound(id, false); refresh(); });
   else toast(on ? 'Fait : ' + p.n : 'Remis à faire', () => { setFound(id, !on); refresh(); });
   if (on && sel === id) closeCard();
   refresh();
-  const n = nextI(); if (R && on && n >= 0 && n !== was && map && !wide()) focusLeg(n);
+  const n = nextI(); if (R && on && n >= 0 && n !== was && map && !wide() && !off) focusLeg(n);
+  if (off && n >= 0) reorder(null, () => { setFound(id, false); if (old.buy && old.buy[id]) for (const k of old.buy[id]) setVal(k, 0); });
   if (R && on && n < 0 && was >= 0) toast('Session terminée. ' + headline() + '.');
 }
 function focusLeg(i) {
@@ -727,7 +757,8 @@ document.addEventListener('click', async e => {
   if (d.item) { const o = OF.items[d.item], V = b.hasAttribute('aria-expanded'); if (d.var) return choose(o, o[4][d.var]); if (!V) { const w = fold(PK.q).split(/\s+/).filter(Boolean); return choose(o, o[4].find((v, j) => (!PK.fam || family(v[1]) === PK.fam) && w.every(x => o.s[j].includes(x))) || o[4][0]); } PK.open = PK.open === +d.item ? '' : +d.item; return drawPicker(); }
   if (d.tick) return toggle(d.tick);
   if (d.pin) return openPin(d.pin, true);
-  if (d.skip) { R.skip[d.skip] = 1; saveRoute(); refresh(); const n = nextI(); if (n >= 0 && map) focusLeg(n); return; }
+  if (d.skip) { R.skip[d.skip] = 1; saveRoute(); refresh(); return nextI() < 0 ? undefined : reorder(null, () => { delete R.skip[d.skip]; }); }
+  if (d.from && R && nextI() >= 0) { closeCard(); return reorder(BY[d.from], () => {}); }
   if (d.from) { const p = BY[d.from]; setStart([p.x, p.y, p.n]); R = null; saveRoute(); closeCard(); go('route'); pos('mid'); return toast('Départ : ' + p.n); }
   if (d.c || b.parentElement.dataset.c) { const c = b.parentElement.dataset.c; setConf(c, c === 'time' ? +d.v : d.v); return drawRoute(); }
   if (d.p) { setConf('what', PRESET[d.p][1]); fineOpen = false; return drawRoute(); }
@@ -865,11 +896,11 @@ function paint() {
   if (key !== lastPins) { lastPins = key; const nb = {}; for (const p of vis) nb[p.k] = (nb[p.k] || 0) + 1; /* vus de loin, les lieux rares passent devant */ src('pins', FC(vis.map(p => ({ type: 'Feature', properties: { i: p.i, o: nb[p.k] + (has(p.id) ? 1e4 : 0), c: has(p.id) ? '#9a8c9c' : KIND[p.k][1], m: 'k-' + p.k + (has(p.id) ? '-f' : '') }, geometry: { type: 'Point', coordinates: p.ll } })))); }
   const n = nextI(), L = [], N = [];
   if (R) {
-    R.legs.forEach((l, i) => { const c = []; for (let j = 0; j < l.p.length; j += 2) c.push(LL(l.p[j], l.p[j + 1])); L.push({ type: 'Feature', properties: { s: i === n ? 2 : i < n || n < 0 ? 0 : 1 }, geometry: { type: 'LineString', coordinates: c } }); });
+    R.legs.forEach((l, i) => { if (n >= 0 && i > n && doneStop(R.ids[i])) return; const c = []; for (let j = 0; j < l.p.length; j += 2) c.push(LL(l.p[j], l.p[j + 1])); L.push({ type: 'Feature', properties: { s: i === n ? 2 : i < n || n < 0 ? 0 : 1 }, geometry: { type: 'LineString', coordinates: c } }); });
     R.ids.forEach((id, i) => { const p = BY[id]; N.push({ type: 'Feature', properties: { i: p.i, m: 'n|' + (i + 1) + '|' + (doneStop(id) ? 0 : KIND[p.k][1]), z: i === n ? 1 : 0, o: i === n ? -1 : i }, geometry: { type: 'Point', coordinates: p.ll } }); });
   }
   src('route', FC(L)); src('stops', FC(N));
-  const s = R ? { x: R.start[0], y: R.start[1] } : startPoint();
+  const s = R ? R.at && nextI() >= 0 ? { x: R.at[1], y: R.at[2] } : { x: R.start[0], y: R.start[1] } : startPoint();
   if (!startM) { const e = document.createElement('div'); e.className = 'start'; startM = new maplibregl.Marker({ element: e }).setLngLat(LL(s.x, s.y)).addTo(map); } else startM.setLngLat(LL(s.x, s.y));
   paintSel();
 }
