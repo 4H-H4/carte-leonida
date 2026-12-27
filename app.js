@@ -154,7 +154,8 @@ function useful(p) {
   const q = RQ[p.r];
   return !!q && q.k !== 'trophy' && (CNT[q.k] < q.n || p.k === 'bank' && p.fl & 1 && CNT.vault < 8);
 }
-const onMap = p => !plat() || has(p.id) && !!(p.r || trophyOf(p)) || useful(p);
+const isRep = k => KIND[k][2] === 'Repères', reps = () => conf('reps', null) || REPS;
+const onMap = p => isRep(p.k) || !plat() || has(p.id) && !!(p.r || trophyOf(p)) || useful(p);
 const headline = () => plat() ? TN + ' trophée' + (TN > 1 ? 's' : '') + ' sur 54' : pc(TOTAL) + ' %';
 
 const pc = v => v >= 99.95 && v < 100 ? '99,9' : v.toFixed(v >= 100 ? 0 : 1).replace('.', ',');
@@ -459,6 +460,22 @@ ${P.length ? `<h3>${miss.length ? 'Où trouver les pièces' : 'Tenue complète'}
 <p class="mute" style="margin-top:18px">Noms de la version anglaise du jeu. Les prix varient selon les remises, et le catalogue des guides n'est pas complet. Pièces recoupées avec Game8 et NiaMeowDB.</p>`;
 }
 const ownRow = p => `<div class="own${owned(p) ? ' done' : ''}">${sw(p.c)}<span>${esc(p.n)}<small class="mute" style="display:block;font-size:14px">${[esc(p.d), p.$ ? nf(p.$) + ' $' : p.shops.length ? 'prix inconnu' : ''].filter(Boolean).join(', ')}</small></span><button type="button" class="tick" data-own="${p.sl}" aria-pressed="${owned(p)}" aria-label="${esc(p.n)}, je l'ai">${ico('check')}</button></div>`;
+async function goTo(id) {
+  if (busyR || !roadsData) return; const p = BY[id], old = R;
+  let st = startPoint(); if (R) { let l = null; R.ids.forEach(i => { if (has(i) && i !== id && (!l || S.f[i] > S.f[l])) l = i; }); if (l) st = BY[l]; }
+  const mode = conf('mode', 'car'); busyR = true; const tok = ++routeN;
+  try {
+    const r = await solve({ start: [st.x, st.y], mode, cand: [{ id, x: p.x, y: p.y, s: 0, v: 1, q: 'go', w: 1, g: '' }], quotas: { go: 1 }, budget: 0 });
+    if (tok === routeN && r.ids.length) {
+      if (has(id)) setFound(id, false);
+      R = { ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note: [] };
+      saveRoute(); busyR = false; closeCard(); go('route'); if (!wide()) pos('peek'); map.stop(); fitRoute();
+      return toast('Trajet depuis ' + st.n, old ? () => { R = old; saveRoute(); refresh(); fitRoute(); } : null);
+    }
+    toast('Aucun chemin trouvé vers ce lieu.');
+  } catch (e) { toast('Le calcul a échoué. Réessaie.'); }
+  busyR = false; refresh();
+}
 async function traceFit() {
   const f = fitOf(fitId); if (!f || busyR || !roadsData) return;
   const G = shopping(f).filter(g => g.pins.length), st = startPoint(), mode = conf('mode', 'car'), C = [], Q = {}, own = {};
@@ -524,9 +541,11 @@ function closePicker() { $('picker').hidden = true; const s = PK && document.que
 
 /* ---------- onglet carte ---------- */
 const onKey = () => plat() ? 'onp' : 'on'; // chaque vue garde ses propres filtres
-const layersOn = () => conf(onKey(), null) || Object.keys(KIND).filter(k => plat() || !['Hors platine', 'Pratique'].includes(KIND[k][2]));
+const layersOn = () => (conf(onKey(), null) || Object.keys(KIND).filter(k => plat() || KIND[k][2] !== 'Hors platine')).filter(k => !isRep(k)).concat(reps());
+const saveOn = s => { setConf('reps', s.filter(isRep)); setConf(onKey(), s.filter(k => !isRep(k))); };
 let query = '', KC = {};
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const dot = k => isRep(k) ? `<span class="dot rep" style="color:${KIND[k][1]}">${ico(k)}</span>` : `<span class="dot" style="background:${KIND[k][1]}">${ico(k)}</span>`;
 function drawMapTab() {
   const el = $('t-map'); if (el.hidden) return;
   if (!$('q')) {
@@ -537,17 +556,17 @@ function drawMapTab() {
   if (query.trim().length > 1) {
     const w = fold(query).split(/\s+/).filter(Boolean), hits = [];
     for (const p of PINS) { if (!onMap(p)) continue; if (!p.s) p.s = fold(p.n + ' ' + KIND[p.k][0] + ' ' + p.d); if (w.every(x => p.s.includes(x))) { hits.push(p); if (hits.length > 60) break; } }
-    $('res').innerHTML = (hits.length ? hits.slice(0, 60).map(p => `<button type="button" class="hit" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${esc(p.n)}</b><small>${esc(KIND[p.k][0])}${has(p.id) ? ', fait' : ''}</small></span></button>`).join('') + (hits.length > 60 ? '<p class="mute">Précise ta recherche pour voir la suite.</p>' : '') : '<p class="mute" style="margin-top:12px">Aucun lieu trouvé. Essaie un mot plus court.</p>') + (plat() ? '<button type="button" class="btn wide" data-view="all" style="margin-top:12px">Chercher aussi hors platine</button>' : '');
+    $('res').innerHTML = (hits.length ? hits.slice(0, 60).map(p => `<button type="button" class="hit" data-pin="${p.id}">${dot(p.k)}<span><b>${esc(p.n)}</b><small>${esc(KIND[p.k][0])}${has(p.id) ? ', fait' : ''}</small></span></button>`).join('') + (hits.length > 60 ? '<p class="mute">Précise ta recherche pour voir la suite.</p>' : '') : '<p class="mute" style="margin-top:12px">Aucun lieu trouvé. Essaie un mot plus court.</p>') + (plat() ? '<button type="button" class="btn wide" data-view="all" style="margin-top:12px">Chercher aussi hors platine</button>' : '');
     return;
   }
-  let h = `<div style="margin-top:12px">${viewSeg()}</div><p class="mute" style="margin:8px 0 0">${plat() ? 'Seuls les lieux encore utiles au platine sont affichés. Ils disparaissent dès que leur objectif est atteint.' : 'Tous les lieux connus, même ceux qui ne servent pas au platine.'}</p><div class="row" style="margin-top:12px"><button type="button" class="btn grow" id="hidef" aria-pressed="${!!conf('hide', 0)}">${conf('hide', 0) ? 'Montrer les lieux faits' : 'Masquer les lieux faits'}</button></div>`;
-  if (conf(onKey(), null)) h += '<div class="row" style="margin-top:8px"><button type="button" class="btn grow" id="onreset">Remettre l\'affichage normal</button></div>';
+  let h = `<div style="margin-top:12px">${viewSeg()}</div><p class="mute" style="margin:8px 0 0">${plat() ? 'Pastilles rondes : les lieux encore utiles au platine, qui disparaissent une fois l\'objectif atteint. Carrés blancs : tes repères.' : 'Tous les lieux connus, même ceux qui ne servent pas au platine.'}</p><div class="row" style="margin-top:12px"><button type="button" class="btn grow" id="hidef" aria-pressed="${!!conf('hide', 0)}">${conf('hide', 0) ? 'Montrer les lieux faits' : 'Masquer les lieux faits'}</button></div>`;
+  if (conf(onKey(), null) || conf('reps', null)) h += '<div class="row" style="margin-top:8px"><button type="button" class="btn grow" id="onreset">Remettre l\'affichage normal</button></div>';
   if (R) h += `<div class="row" style="margin-top:8px"><button type="button" class="btn grow" id="onlyr">${conf('only', 1) ? 'Montrer aussi les autres lieux' : 'Montrer seulement l\'itinéraire'}</button></div>`;
   const V = {}; for (const p of PINS) if (onMap(p)) { const v = V[p.k] = V[p.k] || [0, 0]; v[1]++; if (has(p.id)) v[0]++; }
-  for (const g of [...new Set(Object.values(KIND).map(k => k[2]))]) {
+  for (const g of [...new Set(['Repères', ...Object.values(KIND).map(k => k[2])])]) {
     const ks = Object.keys(KIND).filter(k => KIND[k][2] === g && V[k]), all = ks.every(k => on.has(k));
     if (!ks.length) continue;
-    h += `<div class="gh"><h3>${g}</h3><button type="button" data-g="${esc(g)}">${all ? 'Tout masquer' : 'Tout afficher'}</button></div>` + ks.map(k => { const [f, n] = V[k]; return `<button type="button" class="kind" data-k="${k}" aria-pressed="${on.has(k)}"><span class="dot" style="background:${KIND[k][1]}">${ico(k)}</span><span>${esc(KIND[k][0])}</span><em>${f}/${n}</em></button>`; }).join('');
+    h += `<div class="gh"><h3>${g}</h3><button type="button" data-g="${esc(g)}">${all ? 'Tout masquer' : 'Tout afficher'}</button></div>` + ks.map(k => { const [f, n] = V[k]; return `<button type="button" class="kind" data-k="${k}" aria-pressed="${on.has(k)}">${dot(k)}<span>${esc(KIND[k][0])}</span><em>${isRep(k) ? n : f + '/' + n}</em></button>`; }).join('');
   }
   $('res').innerHTML = h;
 }
@@ -566,10 +585,10 @@ function drawCard() {
   c.hidden = !p; if (!p) return;
   const k = KIND[p.k], q = RQ[p.r];
   const tk = trophyOf(p), t = p.k !== 'arcade' && p.k !== 'meditation' && TR[tk], req = q && q.k !== 'trophy';
-  const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Pratique' ? '' : 'Ne sert pas au platine';
-  c.innerHTML = `<header><span class="dot" style="background:${k[1]}">${ico(p.k)}</span><div><h2>${esc(p.n)}</h2><small class="mute">${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small></div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
+  const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Repères' ? '' : 'Ne sert pas au platine';
+  c.innerHTML = `<header>${dot(p.k)}<div><h2>${esc(p.n)}</h2><small class="mute">${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small></div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
 ${p.d ? `<p>${esc(p.d)}</p>` : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${TD[tk] ? 'Trophée obtenu' : esc(t.d)}</small></span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
-<div class="acts">${k[2] !== 'Pratique' ? `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
+<div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>`}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
 }
 const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; $('card').hidden = true; if (h) paint(); else paintSel(); };
 
@@ -644,6 +663,7 @@ document.addEventListener('click', async e => {
     if (t.show) { setConf(onKey(), t.show); setConf('only', 0); } else setConf(onKey(), [...new Set([...layersOn(), BY[id].k])]);
     refresh(); pos('peek'); return id && !(t.show && t.show[0] !== 'trophy') ? openPin(id, true) : fitAll();
   }
+  if (d.goto) return goTo(d.goto);
   if (d.fit) { fitId = d.fit; drawFit(); $('body').scrollTop = 0; if (!wide()) pos('full'); return; }
   if (d.slot) return openPicker(+d.slot);
   if (d.who) { const f = fitOf(fitId); f.w = d.who; if (f.w === 'j') { f.p = { ...f.p }; let n = 0; for (const p of pieces(f)) if (p.o[3]) { delete f.p[p.sl]; n++; } if (n) toast('Pièces réservées à Lucia retirées.'); } saveFit(f); return drawFit(); }
@@ -662,8 +682,8 @@ document.addEventListener('click', async e => {
   if (d.step) { const q = RQ[openReq], st = q.money ? 5000 : 1; setCount(q, CNT[q.k] + st * d.step); return refresh(); }
   if (d.show) { const k = RQ[d.show].from || d.show; setConf(onKey(), [...new Set(REQP[k].map(p => p.k))]); setConf('only', 0); refresh(); pos('peek'); return fitAll(); }
   if (d.trace) { setConf('what', [d.trace]); if (R) { R = null; saveRoute(); } return go('route'); }
-  if (d.k) { const s = new Set(layersOn()); s.has(d.k) ? s.delete(d.k) : s.add(d.k); setConf(onKey(), [...s]); if (R) setConf('only', 0); return refresh(); }
-  if (d.g) { const s = new Set(layersOn()), ks = Object.keys(KIND).filter(k => KIND[k][2] === d.g && KC[k]), all = ks.every(k => s.has(k)); ks.forEach(k => all ? s.delete(k) : s.add(k)); setConf(onKey(), [...s]); if (R) setConf('only', 0); return refresh(); }
+  if (d.k) { const s = new Set(layersOn()); s.has(d.k) ? s.delete(d.k) : s.add(d.k); if (isRep(d.k)) setConf('reps', [...s].filter(isRep)); else { saveOn([...s]); if (R) setConf('only', 0); } return refresh(); }
+  if (d.g) { const s = new Set(layersOn()), ks = Object.keys(KIND).filter(k => KIND[k][2] === d.g && KC[k]), all = ks.every(k => s.has(k)); ks.forEach(k => all ? s.delete(k) : s.add(k)); if (d.g === 'Repères') setConf('reps', [...s].filter(isRep)); else { saveOn([...s]); if (R) setConf('only', 0); } return refresh(); }
   switch (b.id) {
     case 'pct': return go('track');
     case 'findBtn': go('map'); pos('full'); return $('q').focus();
@@ -688,7 +708,7 @@ document.addEventListener('click', async e => {
     case 'hx': return closeHelp();
     case 'undo': { const f = undo; $('toast').hidden = true; return f && f(); }
     case 'hidef': setConf('hide', conf('hide', 0) ? 0 : 1); return refresh();
-    case 'onreset': setConf(onKey(), null); return refresh();
+    case 'onreset': setConf(onKey(), null); setConf('reps', null); return refresh();
     case 'onlyr': setConf('only', conf('only', 1) ? 0 : 1); return refresh();
     case 'bkc': { const t = JSON.stringify(S); $('bkt').value = t; const no = () => { $('bkt').select(); toast('Code affiché : copie-le à la main.'); }; return navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('Sauvegarde copiée.'), no) : no(); }
     case 'bkr': try {
@@ -755,7 +775,15 @@ function badge(name, color, glyph, faded, size) {
   const d = x.getImageData(0, 0, s * r, s * r);
   if (map.hasImage(name)) map.updateImage(name, d); else map.addImage(name, d, { pixelRatio: r });
 }
-const glyphImg = k => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${ICON[k] || ICON.pin}</svg>`); });
+function repBadge(name, color, glyph) {
+  const s = 34, r = 2, c = document.createElement('canvas'); c.width = c.height = s * r; const x = c.getContext('2d'); x.scale(r, r);
+  const box = (i, q) => { x.beginPath(); x.moveTo(i + q, i); x.arcTo(s - i, i, s - i, s - i, q); x.arcTo(s - i, s - i, i, s - i, q); x.arcTo(i, s - i, i, i, q); x.arcTo(i, i, s - i, i, q); x.closePath(); };
+  box(1, 10); x.fillStyle = 'rgba(44,18,49,.28)'; x.fill(); box(2, 9); x.fillStyle = color; x.fill(); box(4.4, 6.8); x.fillStyle = '#fff'; x.fill();
+  if (glyph) x.drawImage(glyph, 8, 8, 18, 18);
+  const d = x.getImageData(0, 0, s * r, s * r);
+  if (map.hasImage(name)) map.updateImage(name, d); else map.addImage(name, d, { pixelRatio: r });
+}
+const glyphImg = (k, c = '#fff') => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${(ICON[k] || ICON.pin).replace(/currentColor/g, c)}</svg>`); });
 function labelImgs(names) {
   const t = T();
   names.forEach((n, i) => {
@@ -769,8 +797,10 @@ const src = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
 function paint() {
   if (!ready) return;
   const on = new Set(layersOn()), hide = conf('hide', 0), only = R && conf('only', 1), inR = R ? new Set(R.ids) : null;
-  const vis = PINS.filter(p => inR && inR.has(p.id) ? false : p.id === sel || !only && on.has(p.k) && onMap(p) && !(hide && has(p.id)));
+  const vis = PINS.filter(p => inR && inR.has(p.id) ? false : isRep(p.k) ? false : p.id === sel || !only && on.has(p.k) && onMap(p) && !(hide && has(p.id)));
   const key = vis.length + '|' + vis.reduce((a, p) => (a * 31 + p.i * 2 + (has(p.id) ? 1 : 0)) % 1000000007, 7);
+  const RP = PINS.filter(p => isRep(p.k) && on.has(p.k) && !(inR && inR.has(p.id)));
+  src('reps', FC(RP.map(p => ({ type: 'Feature', properties: { i: p.i, m: 'r-' + p.k, o: REPS.includes(p.k) ? REPS.indexOf(p.k) : 9 }, geometry: { type: 'Point', coordinates: p.ll } }))));
   if (key !== lastPins) { lastPins = key; const nb = {}; for (const p of vis) nb[p.k] = (nb[p.k] || 0) + 1; /* vus de loin, les lieux rares passent devant */ src('pins', FC(vis.map(p => ({ type: 'Feature', properties: { i: p.i, o: nb[p.k] + (has(p.id) ? 1e4 : 0), c: has(p.id) ? '#9a8c9c' : KIND[p.k][1], m: 'k-' + p.k + (has(p.id) ? '-f' : '') }, geometry: { type: 'Point', coordinates: p.ll } })))); }
   const n = nextI(), L = [], N = [];
   if (R) {
@@ -796,7 +826,7 @@ async function initMap(base) {
   const g = [[], [], [], []], n = roadsData.n;
   for (const [k, a, b, , p] of roadsData.e) { if (k > 3) continue; const c = [LL(n[2 * a], n[2 * a + 1])]; for (let i = 0; i < p.length; i += 2) c.push(LL(p[i], p[i + 1])); c.push(LL(n[2 * b], n[2 * b + 1])); g[k].push(c); }
   src0.road = { type: 'geojson', maxzoom: 11, tolerance: .4, data: FC(g.map((c, k) => ({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: c } }))) };
-  for (const k of ['pins', 'route', 'stops', 'sel']) src0[k] = { type: 'geojson', data: FC([]), tolerance: .3 };
+  for (const k of ['pins', 'reps', 'route', 'stops', 'sel']) src0[k] = { type: 'geojson', data: FC([]), tolerance: .3 };
   LABELS = base.labels;
   src0.lab = { type: 'geojson', data: FC([]) };
   const st = startPoint();
@@ -808,9 +838,11 @@ async function initMap(base) {
       { id: 'rl', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 's'] }, paint: { 'line-color': ['match', ['get', 's'], 2, '#d81e64', 1, '#7a2f8f', '#9a8c9c'], 'line-width': W(4, 2.2, 8, 5.5, 11, 10), 'line-opacity': ['match', ['get', 's'], 0, .5, 1] } },
       { id: 'dots', type: 'circle', source: 'pins', maxzoom: 7.4, paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 1.5, 5.5, 3, 7.4, 6.5], 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4, .7, 6.5, 1], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4, .5, 6.5, 1], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3.5, .5, 7, 1.4] } },
       { id: 'far', type: 'symbol', source: 'pins', maxzoom: 7.4, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-ignore-placement': false, 'icon-padding': 3, 'symbol-sort-key': ['get', 'o'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 3.5, .56, 7.4, .72] } },
+      { id: 'rep', type: 'symbol', source: 'reps', maxzoom: 8, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-padding': 1, 'symbol-sort-key': ['get', 'o'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 4, .5, 8, .8] } },
       { id: 'lab', type: 'symbol', source: 'lab', maxzoom: 8.5, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-padding': 6 } },
       { id: 'sel', type: 'circle', source: 'sel', paint: { 'circle-radius': 24, 'circle-color': '#d81e64', 'circle-opacity': .28, 'circle-stroke-color': '#d81e64', 'circle-stroke-width': 3 } },
       { id: 'ic', type: 'symbol', source: 'pins', minzoom: 7.4, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 7.4, .72, 9, 1] } },
+      { id: 'rep2', type: 'symbol', source: 'reps', minzoom: 8, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, .8, 9.5, 1.05] } },
       { id: 'stops', type: 'symbol', source: 'stops', layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['-', 0, ['get', 'o']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 4.5, ['case', ['==', ['get', 'z'], 1], .95, .55], 7, ['case', ['==', ['get', 'z'], 1], 1.3, .9]] } },
     ] },
   });
@@ -819,14 +851,14 @@ async function initMap(base) {
   map.on('click', e => {
     if (picking) { const m = maplibregl.MercatorCoordinate.fromLngLat(e.lngLat); setStart([Math.round(((m.x - .5) * 16384 + 512) * 32), Math.round(((m.y - .5) * 16384 + 512) * 32)]); if (R) { R = null; saveRoute(); } go('route'); pos('mid'); refresh(); return; }
     const { x, y } = e.point, r = 16;
-    const f = map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['stops', 'ic', 'far', 'dots'] });
-    let b = null, bd = 1e9; for (const q of f) { const p = PINS[q.properties.i], s = map.project(p.ll), d = Math.hypot(s.x - x, s.y - y) - (q.layer.id === 'stops' ? 6 : q.layer.id === 'far' ? 5 : 0); if (d < bd) { bd = d; b = p; } }
+    const f = map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['stops', 'rep', 'rep2', 'ic', 'far', 'dots'] });
+    let b = null, bd = 1e9; for (const q of f) { const p = PINS[q.properties.i], s = map.project(p.ll), d = Math.hypot(s.x - x, s.y - y) - (q.layer.id === 'stops' ? 6 : /^(far|rep)/.test(q.layer.id) ? 5 : 0); if (d < bd) { bd = d; b = p; } }
     if (b) openPin(b.id); else { if (sel) closeCard(); if (!wide() && P !== 'peek') pos('peek'); }
   });
   const show = async () => {
     try { await Promise.race([document.fonts.load('600 15px Outfit'), new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
     labelImgs(LABELS.map(l => l[0]));
-    await Promise.all(Object.keys(KIND).map(async k => { const g = await glyphImg(k); badge('k-' + k, KIND[k][1], g); badge('k-' + k + '-f', '', g, true); }));
+    await Promise.all(Object.keys(KIND).map(async k => { if (isRep(k)) repBadge('r-' + k, KIND[k][1], await glyphImg(k, KIND[k][1])); const g = await glyphImg(k); badge('k-' + k, KIND[k][1], g); badge('k-' + k + '-f', '', g, true); }));
     src('lab', FC(LABELS.map((l, i) => ({ type: 'Feature', properties: { m: 'l' + i }, geometry: { type: 'Point', coordinates: LL(l[1] * 2, l[2] * 2) } }))));
     ready = true; $('load').hidden = true; paint(); if (R) fitRoute(); else fitAll();
   };

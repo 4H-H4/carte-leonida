@@ -165,3 +165,4 @@ svg.man{width:auto;display:block;overflow:visible}
 .pile{display:flex;width:44px;flex:none}.pile .sw{margin-right:-15px}
 .vars{padding:0 0 10px 10px;border-left:3px solid var(--line);margin:0 0 10px 12px}.vars button{display:flex;gap:10px;align-items:center;width:100%;min-height:46px;text-align:left;padding:4px 0}.vars button span:nth-child(2){flex:1;overflow-wrap:anywhere}.vars em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
 @media(min-width:860px){#picker .in{height:84%}}
+.dot.rep{background:#fff;border-radius:10px;box-shadow:inset 0 0 0 2.6px currentColor}.kind[aria-pressed=false] .dot.rep{color:var(--mute)!important}

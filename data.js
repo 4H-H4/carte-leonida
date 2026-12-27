@@ -49,12 +49,15 @@ const KIND = {
   hoop: ['Paniers de basket', '#ee7a12', 'Activités'], meditation: ['Méditations', '#2aa5c4', 'Activités'], race: ['Courses', '#0e9f7c', 'Activités'], medal: ['Défis de course', '#0b7f86', 'Activités'],
   drone: ['Courses de drones', '#4b8fb8', 'Activités'], range: ['Stands de tir', '#6b7480', 'Activités'], arcade: ['Bornes d\'arcade', '#7d74d8', 'Activités'], pool: ['Billard', '#2f7d5b', 'Activités'], golf: ['Mini-golfs', '#5b9a3c', 'Activités'], bret: ['Chasses de Bret', '#6d8a4c', 'Activités'],
   stunt: ['Sauts', '#dd3a5e', 'Cascades'], bridge: ['Sous les ponts', '#4361d8', 'Cascades'], knife: ['Entre les immeubles', '#3b7fe0', 'Cascades'], basejump: ['BASE jumps', '#5a55d6', 'Cascades'],
-  shop: ['Magasins de vêtements', '#d6457f', 'Pratique'], shoes: ['Magasins de chaussures', '#c06a3a', 'Pratique'], salon: ['Coiffeurs', '#3f8f9a', 'Pratique'], tattoo: ['Tatoueurs', '#5f5a72', 'Pratique'],
-  safehouse: ['Planques et garages', '#c79a00', 'Pratique'], fence: ['Receleurs et Pay \'n\' Spray', '#7f6f80', 'Pratique'], ammu: ['Ammu-Nation', '#a33b3b', 'Pratique'], heli: ['Héliports et aéroports', '#2b7fa8', 'Pratique'], marina: ['Marinas', '#2b8fa0', 'Pratique'],
+  spray: ['Pay \'n\' Spray', '#0a8a5f', 'Repères'], ammu: ['Armureries', '#c2202f', 'Repères'], mod: ['Ateliers de tuning', '#2458c9', 'Repères'], fence: ['Receleurs', '#2f7d32', 'Repères'], safehouse: ['Planques et garages', '#a06a00', 'Repères'], gym: ['Salles de sport', '#6a3fb5', 'Repères'],
+  shop: ['Magasins de vêtements', '#c9357a', 'Repères'], shoes: ['Magasins de chaussures', '#b45a28', 'Repères'], salon: ['Coiffeurs', '#23808c', 'Repères'], tattoo: ['Tatoueurs', '#5f5a72', 'Repères'],
+  gas: ['Stations-service', '#c65a00', 'Repères'], hospital: ['Hôpitaux', '#d0342c', 'Repères'], heli: ['Héliports et aéroports', '#2b6fa8', 'Repères'], marina: ['Marinas', '#1f7f90', 'Repères'],
   package: ['Colis cachés', '#d98a00', 'Hors platine'], meteorite: ['Météorites', '#a3218f', 'Hors platine'], loot: ['Coffres jaunes', '#c9a800', 'Hors platine'], safe: ['Coffres-forts', '#a88516', 'Hors platine'], scoop: ['Conteneurs SCOOP', '#e07400', 'Hors platine'],
   towatm: ['DAB remorquables', '#1f9e92', 'Hors platine'], doubloon: ['Doublons', '#b07f4a', 'Hors platine'], streetart: ['Street art Ahol', '#0a9f80', 'Hors platine'], mural: ['Fresques 1010', '#e04f7c', 'Hors platine'], bottle: ['Messages en bouteille', '#2d9fc0', 'Hors platine'],
   clothing: ['Vêtements', '#d86c6a', 'Hors platine'], weapon: ['Armes', '#6c7a89', 'Hors platine'], vehicle: ['Véhicules remarquables', '#d21f72', 'Hors platine'], kittylab: ['Labos de Tyrone', '#a04fd0', 'Trophées'], easteregg: ['Easter eggs', '#6fa045', 'Hors platine'], fishing: ['Pêche', '#0f93b5', 'Hors platine'], mission: ['Missions secondaires', '#8a5bd0', 'Hors platine'],
 };
+// repères affichés d'office, dans les deux vues
+const REPS = ['spray', 'ammu', 'mod', 'fence', 'safehouse', 'gym'];
 const STOP = { bridge: 10, knife: 12, stunt: 45, basejump: 90, bookswap: 30 };
 const AIRONLY = { bridge: 1, knife: 1 };
 const PRESET = [
