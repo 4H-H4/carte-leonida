@@ -113,13 +113,19 @@ function setInfo(r, s) {
   return { s, got: man ? tot : Math.min(f.size, tot), tot, ok: man || f.size >= tot, man, map: u.size };
 }
 const setsOf = r => Object.keys(r === 'card' ? CARDSETS : SETP[r] || {}).map(s => setInfo(r, s));
+/* méditations : 8 lieux comptent double, la première séance et l'ascension comptent pour 1 */
+const unit = (p, q) => p.r === 'meditation' && (p.g || p.id === LAST) ? 1 : q.u || 1;
+const LAST = 'meditation-010', LEARN = 'meditation-011', DUO = [['mj:', 'Jason'], ['ml:', 'Lucia']];
+/* lieu à faire avec Jason et avec Lucia : une séance déjà faite sur les deux */
+const isDuo = p => p.k === 'meditation' && !p.g && p.id !== LAST;
+const halves = p => isDuo(p) ? DUO.filter(d => val(d[0] + p.id, 0)).length : 0;
 function auto(q) {
   if (q.story) return CH.find(c => c[0] === String(val('ch', '')))[2];
   if (q.man) return 0;
   if (q.sets) return setsOf(q.k).filter(s => s.ok).length;
   if (q.from) return Math.min(q.n, (REQP[q.from] || []).filter(p => p.fl & 1 && has(p.id)).length);
-  const u = new Set(); for (const p of REQP[q.k] || []) if (has(p.id)) u.add(p.g || p.id);
-  return u.size * (q.u || 1);
+  const u = new Map(); for (const p of REQP[q.k] || []) if (has(p.id)) u.set(p.g || p.id, unit(p, q)); else if (halves(p)) u.set(p.id, 1);
+  return [...u.values()].reduce((a, b) => a + b, 0);
 }
 /* espaces insécables : la ponctuation française ne passe jamais seule à la ligne */
 const nbsp = o => { for (const k in o) if (typeof o[k] === 'string') o[k] = o[k].replace(/« /g, '«\u00a0').replace(/ (?=[»:;!?$%€](?:\W|$))/g, '\u00a0'); else if (o[k] && typeof o[k] === 'object') nbsp(o[k]); };
@@ -138,7 +144,12 @@ function compute() {
 /* ---------- trophées : TD = obtenus. Un trophée se coche à la main, ou se déduit de la progression ---------- */
 let TD = {}, TN = 0;
 const partsOf = t => Object.keys(t.parts || {}).filter(k => val('tp:' + t.k + ':' + k, 0)).length;
-const medLeft = () => (REQP.meditation || []).filter(p => !p.g && !has(p.id)).length;
+const medPs = () => (REQP.meditation || []).filter(p => !p.g && !has(p.id));
+const medLeft = () => medPs().length;
+/* lieux en plein air ouverts ? med1 = 'oui' ou 'non' selon ce que le joueur voit dans le jeu, '?' s'il ne sait pas */
+const medSure = () => (REQP.meditation || []).some(p => p.id !== LAST && (has(p.id) || halves(p))) || val('med1', '') === 'oui';
+const medMissed = () => +val('ch', 0) > 1 && val('med1', '') === 'non' && !medSure();
+const medOpen = () => medSure() || +val('ch', 0) > 1 && !medMissed();
 const tAuto = t => t.c === 'h' ? +val('ch', 0) >= t.ch : t.k === 'road' ? TOTAL >= 99.95 : t.k === 'pma' ? !medLeft() || CNT.meditation >= 18 && +val('x:meditation', 0) > 0 : t.q ? Object.keys(t.q).every(k => CNT[k] >= t.q[k]) : t.need ? partsOf(t) >= t.need : false;
 function trophies() {
   TD = {}; TN = 0;
@@ -152,12 +163,49 @@ const trophyOf = p => p.k === 'trophy' ? p.id.slice(7) : p.k === 'randy' ? 'rand
 function useful(p) {
   const t = trophyOf(p), ch = +val('ch', 0), w = WINDOW[p.id];
   if (w && ch > w[1]) return false;
+  if (p.id === LEARN) return medMissed();
   if (p.g && GF[p.g] && !has(p.id)) return false;
   if (p.k === 'stranger') return !TD.strangers && !val('tp:strangers:' + STRAND[p.id], 0);
   if (t && !TD[t] && !(t === 'pma' && p.g && p.id !== 'meditation-002')) return true;
   const q = RQ[p.r];
   return !!q && q.k !== 'trophy' && (CNT[q.k] < q.n || p.k === 'bank' && p.fl & 1 && CNT.vault < 8);
 }
+/* premier et dernier chapitres où un lieu est accessible */
+const span = p => {
+  const w = WINDOW[p.id] || [1, 6], t = !isRep(p.k) && TR[trophyOf(p)], q = RQ[p.r] || {};
+  return [Math.max(w[0], q.ch || 1, t && t.c === 'x' && !p.r.includes('meditation') && p.k !== 'arcade' && t.ch || 1, p.k === 'smash' && p.fl & 2 ? 3 : 1, p.k === 'bank' && p.fl & 1 ? 4 : 1), w[1]];
+};
+/* ce qui bloque un lieu maintenant, en une phrase ; vide si rien */
+function lockOf(p) {
+  const ch = +val('ch', 0), [a, b] = span(p);
+  if (has(p.id) || isRep(p.k)) return '';
+  if (ch > b) return 'Plus accessible : c\'était au chapitre ' + b + '.';
+  if (p.k === 'meditation' && !p.g) {
+    if (ch === 1 && !medOpen()) return 'Pas encore ouvert. D\'abord la séance avec Lucia chez Jason, le matin après « Terre à terre ».';
+    if (medMissed()) return 'Bloqué tant que « Apprendre à méditer ensemble » n\'est pas fait, à l\'est de Port Gellhorn.';
+    if (p.id === LAST) { const n = medLeft() - 1; return n > 0 ? 'Apparaît après les autres lieux, avec Jason et avec Lucia. Encore ' + n + ' à faire.' : ''; }
+    return ch ? '' : 'S\'ouvre après la séance avec Lucia chez Jason, au chapitre 1.';
+  }
+  return ch < a && a > 1 ? 'Se débloque au chapitre ' + a + (AFTER[p.r] && !(p.fl & 3 && p.r !== 'payday') ? ', après la mission ' + AFTER[p.r] : '') + '.' : b < 6 && ch ? 'À faire avant la fin du chapitre ' + b + '.' : '';
+}
+/* compteur court d'un objectif en plusieurs étapes : [fait, total, titre, précision] ; null si le lieu suffit à lui seul */
+function stepOf(p) {
+  if (isRep(p.k)) return null;
+  const k = trophyOf(p), t = TR[k], q = RQ[p.r];
+  if (p.k === 'meditation') {
+    const n = 8 - medPs().filter(isDuo).length;
+    return TD.pma ? [CNT.meditation, 18, 'Méditations', ''] : [n, 8, 'Trophée « ' + TR.pma.n + ' »', n < 8 ? 'Le trophée arrive à la fin : ' + (8 - n > 1 ? 'encore ' + (8 - n) + ' lieux' : 'encore 1 lieu') + ', puis l\'ascension au mont Kalaga.' : 'Dernière étape : l\'ascension au mont Kalaga.'];
+  }
+  if (t && !TD[k] && p.k !== 'arcade') {
+    if (t.need) return [partsOf(t), t.need, 'Trophée « ' + t.n + ' »', 'Le trophée arrive à la fin.'];
+    if (p.k === 'randy' || p.k === 'kittylab') { const a = PINS.filter(x => x.k === p.k); return [a.filter(x => has(x.id)).length, a.length, 'Trophée « ' + t.n + ' »', p.k === 'randy' ? 'Termine aussi les missions de Randy.' : 'Tous les labos ne sont pas forcément nécessaires.']; }
+  }
+  if (!q || q.k === 'trophy') return null;
+  if (p.set && q.sets) { const s = setInfo(q.k, p.set); return [s.got, s.tot, p.set, CNT[q.k] + '/' + q.n + ' ' + q.t.toLowerCase()]; }
+  const g = TROPHY.find(t => t.q && t.q[q.k] && !TD[t.k]);
+  return g ? [CNT[q.k], g.q[q.k], 'Trophée « ' + g.n + ' »', g.q[q.k] > 1 ? 'Le trophée arrive à la fin.' : ''] : [CNT[q.k], q.n, q.t, ''];
+}
+const frac = s => nf(Math.min(s[0], s[1])) + '/' + nf(s[1]);
 const isRep = k => KIND[k][2] === 'Repères', reps = () => conf('reps', null) || REPS;
 const onMap = p => isRep(p.k) || !plat() || has(p.id) && !!(p.r || trophyOf(p)) || useful(p);
 const headline = () => plat() ? TN + ' trophée' + (TN > 1 ? 's' : '') + ' sur 54' : pc(TOTAL) + ' %';
@@ -173,10 +221,15 @@ function candidates(keys, mode) {
     if (ch && q.ch && ch < q.ch) { note.add(q.t); continue; }
     let ps = (REQP[k] || []).filter(p => !has(p.id) && !(p.g && GF[p.g]));
     let v = q.w / q.n;
-    if (pma) left = Math.max(1, ps.filter(p => !p.g).length) * 2;
     if (k === 'trophy') { ps = ps.filter(p => { const t = TR[trophyOf(p)]; if (TD[t.k]) return false; if (ch && t.ch > ch) { note.add(t.n); return false; } return true; }); left = ps.length; v = .3; }
-    if (k === 'smash' && ch && ch < 3) ps = ps.filter(p => !(p.fl & 2));
-    ps = ps.filter(p => { const w = WINDOW[p.id]; return !w || (ch ? ch >= w[0] && ch <= w[1] : w[1] === 6); });
+    const had = ps.length;
+    ps = ps.filter(p => { const [a, b] = span(p); return (ch || 6) >= a && (ch || 6) <= b; });
+    if (k === 'meditation') {
+      const out = medPs().length;
+      ps = ps.filter(p => p.id === LEARN ? medMissed() : p.g || medOpen() || medMissed());
+      if (out && !ps.some(p => !p.g)) note.add('Méditations en plein air');
+    } else if (k !== 'trophy' && ch < 6 && ps.length < had) note.add(q.t + ' (une partie)');
+    if (pma) { left = ps.reduce((a, p) => a + unit(p, q), 0); if (!left) continue; }
     if (k === 'range') { ps = ps.filter(p => p.id === 'shooting-range-004' || p.id === 'shooting-range-014'); left = 2; v = .5; }
     if (k === 'game') { if ((REQP.game || []).some(p => has(p.id))) continue; left = 1; v = .25; }
     if (q.sets) {
@@ -188,11 +241,14 @@ function candidates(keys, mode) {
     }
     if (mode !== 'air') ps = ps.filter(p => !AIRONLY[p.k]);
     Q[k] = left;
-    for (const p of ps) C.push(cand(p, q, k, v * (q.u || 1), q.u || 1));
+    for (const p of ps) C.push(cand(p, q, k, v * unit(p, q), unit(p, q)));
   }
-  return { C, Q, note: [...note] };
+  lastOf(C); return { C, Q, note: [...note] };
 }
-const stay = p => p.k === 'trophy' ? TR[trophyOf(p)].s || 300 : STOP[p.k] || (p.k === 'bank' && p.fl & 1 ? 420 : (RQ[p.r] || {}).s || 30);
+/* l'ascension passe après les autres lieux encore à faire */
+const lastOf = C => { const c = C.find(c => c.id === LAST), n = medPs().filter(p => p.id !== LAST).map(p => p.id); if (c && n.length) { c.late = 1; c.need = n; } };
+const stay = p => halves(p) === 1 ? stay1(p) / 2 : stay1(p);
+const stay1 = p => p.k === 'trophy' ? TR[trophyOf(p)].s || 300 : STOP[p.k] || (p.k === 'bank' && p.fl & 1 ? 420 : (RQ[p.r] || {}).s || 30);
 const cand = (p, q, qk, v, w) => ({ id: p.id, x: p.x, y: p.y, s: stay(p), v: p.k === 'bank' && p.fl & 1 && CNT.vault < 8 ? v + .25 : v, q: qk, w, g: p.g, wet: q.wet || p.k === 'treasure' });
 
 /* ---------- calcul dans un worker, sinon dans la page ---------- */
@@ -219,13 +275,25 @@ function startPoint() {
 const picked = () => conf('what', null) || routable().map(q => q.k);
 async function makeRoute() {
   if (busyR || !roadsData) return;
+  if (!val('ch', '')) return ask('ch');
+  if (!val('med1', '') && !medSure() && medLeft() && +val('ch', 0) > 1 && picked().includes('meditation')) return ask('med');
   const st = startPoint(), mode = conf('mode', 'car'), b = conf('time', 3600);
-  const { C, Q, note } = candidates(picked(), mode);
-  if (!C.length) return toast(note.length ? 'Rien d\'accessible à ce chapitre pour ce choix.' : 'Plus rien à faire dans ce choix. Bravo !');
+  let { C, Q, note } = candidates(picked(), mode);
+  /* séance de rattrapage : elle ouvre toutes les autres, donc on commence par elle */
+  let first = C.find(c => c.id === LEARN);
+  if (first && b && !conf('what', null)) { C = C.filter(c => c.q !== 'meditation' || c === first); first = null; }
+  if (first) C = C.filter(c => c !== first);
+  if (!C.length && !first) return toast(note.length ? 'Rien d\'accessible à ce chapitre pour ce choix.' : 'Plus rien à faire dans ce choix. Bravo !');
   busyR = true; const tok = ++routeN; drawRoute();
   const tick = f => { const e = $('go'); if (e && busyR) e.textContent = 'Calcul en cours, ' + Math.round(f * 100) + ' %'; };
   try {
-    const r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: b }, tick);
+    let r;
+    if (first) {
+      const l = (await solve({ start: [st.x, st.y], mode, fixed: 1, cand: [first] })).legs, left = b ? b - l[0].t - first.s : 0;
+      Q.meditation -= first.w;
+      r = b && left < 60 || !C.length ? { ids: [], legs: [] } : await solve({ start: [first.x, first.y], mode, cand: C, quotas: Q, budget: left }, tick);
+      r = { ids: [first.id, ...r.ids], legs: [...l, ...r.legs] };
+    } else r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: b }, tick);
     if (tok !== routeN) return;
     if (!r.ids.length) toast('Aucun objectif ne tient dans ce temps depuis ce départ. Essaie une durée plus longue.');
     else {
@@ -253,9 +321,11 @@ async function reorder(from, back) {
   if (!left.length) return;
   const last = BY[done[done.length - 1]], p = from || last || { x: cur.start[0], y: cur.start[1] };
   const Q = {}, C = left.map((id, i) => { Q['r' + i] = 1; const o = BY[id]; return { id, x: o.x, y: o.y, s: 0, v: 1, q: 'r' + i, w: 1, g: '', wet: o.k === 'underwater' || o.k === 'treasure' }; });
-  lateR = true;
+  lateR = true; lastOf(C); { const c = C.find(c => c.late); if (c) c.need = c.need.filter(i => left.includes(i)); if (c && !c.need.length) delete c.late; }
+  const f = medMissed() ? C.findIndex(c => c.id === LEARN) : -1, F = f < 0 ? null : C.splice(f, 1)[0];
   try {
-    const o = await solve({ start: [p.x, p.y], mode: cur.mode, cand: C, quotas: Q, budget: 0 });
+    const o = await solve({ start: F ? [F.x, F.y] : [p.x, p.y], mode: cur.mode, cand: C, quotas: Q, budget: 0 });
+    if (F) o.ids.unshift(F.id);
     if (tok !== routeN || R !== cur) return;
     const ids = [...done, ...o.ids, ...left.filter(i => !o.ids.includes(i)), ...off], at = from ? [done.length, from.x, from.y, from.n] : null, legs = await legsOf(ids, cur.mode, cur.start, at);
     if (tok !== routeN || R !== cur) return;
@@ -265,7 +335,7 @@ async function reorder(from, back) {
   } catch (e) { if (tok === routeN) toast('La suite n\'a pas pu être recalculée. Touche « Repartir d\'ici ».'); }
 }
 /* un arrêt fait alors qu'un arrêt d'avant attend encore : l'ordre restant n'est plus le bon */
-const mixed = () => { const n = nextI(); return n >= 0 && R.ids.some((id, i) => i > n && has(id)); };
+const mixed = () => { const n = nextI(), l = R.ids.indexOf(LAST); return n >= 0 && (R.ids.some((id, i) => i > n && has(id)) || l >= 0 && !doneStop(LAST) && R.ids.some((id, i) => i > l && !doneStop(id) && BY[id].k === 'meditation')); };
 async function restoreRoute() {
   const v = val('route'), at = S.m.route && S.m.route[1];
   if (!v || !v.ids || at === routeAt || busyR) return;
@@ -322,9 +392,9 @@ let fineOpen = false;
 function drawNext() {
   const b = $('nextbar'), i = nextI();
   if (i < 0 || sel === R.ids[i] && !wide()) { b.hidden = true; return; } // la fiche ouverte dit déjà tout de cet arrêt
-  const p = BY[R.ids[i]], l = R.legs[i];
+  const p = BY[R.ids[i]], l = R.legs[i], st = stepOf(p);
   b.hidden = false;
-  b.innerHTML = `<button type="button" class="go" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${i + 1}. ${esc(p.n)}</b><small>${esc(KIND[p.k][0])} · ${dist(l.m).replace(' ', '\u00a0')}${LABELS.length ? '<br>' + esc(where(p).a) : ''}</small></span></button><button type="button" class="btn sq" data-skip="${p.id}" aria-label="Passer cet arrêt">${ico('skip')}</button><button type="button" class="btn hot" data-tick="${p.id}">Fait</button>`;
+  b.innerHTML = `<button type="button" class="go" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${i + 1}. ${esc(p.n)}</b><small>${esc(KIND[p.k][0])} · ${dist(l.m).replace(' ', '\u00a0')}${st ? ` · <b class="fr">${frac(st)}</b>` : ''}${LABELS.length ? '<br>' + esc(where(p).a) : ''}</small></span></button><button type="button" class="btn sq" data-skip="${p.id}" aria-label="Passer cet arrêt">${ico('skip')}</button><button type="button" class="btn hot" data-tick="${p.id}">Fait</button>`;
 }
 
 /* ---------- suivi ---------- */
@@ -358,14 +428,26 @@ let helpFrom = null, helpList = false;
 function openHelp(k, back) {
   const d = $('help'), h = HELP[k], ul = (t, a, tag) => a && a.length ? `<h3>${t}</h3><${tag}>${a.map(x => `<li>${esc(x)}</li>`).join('')}</${tag}>` : '';
   if (d.hidden) helpFrom = document.activeElement;
+  $('toast').hidden = true;
   helpList = k ? !!back : false;
   const head = t => `<header>${helpList ? `<button type="button" class="btn sq" data-help="*" aria-label="Toutes les aides">${ico('back')}</button>` : ''}<h2 id="helpT" tabindex="-1">${esc(t)}</h2><button type="button" class="btn sq" id="hx" aria-label="Fermer l'aide">${ico('x')}</button></header>`;
   if (!k) {
     const row = x => `<button type="button" class="hit" data-help="${x}" data-back="1"><span class="grow"><b>${esc(helpT(x))}</b></span>${ico('next')}</button>`;
     d.innerHTML = `<div class="in">${head('Méthodes et astuces')}<div class="scroll"><h3>Trophées à faire en plus</h3>${TROPHY.filter(t => t.c === 'x').map(t => row('t-' + t.k)).join('')}${[...new Set(REQ.map(q => q.c))].map(c => `<h3>${c}</h3>` + REQ.filter(q => q.c === c && HELP[q.k]).map(q => row(q.k)).join('') + (c === 'Activités' ? EXTRA.map(row).join('') : '')).join('')}</div></div>`;
   } else {
-    d.innerHTML = `<div class="in">${head(helpT(k))}<div class="scroll">${ul('Méthode', h.m, 'ol')}${h.c ? `<h3>Commandes</h3><table><thead><tr><th>Action</th><th>PS5</th><th>Xbox</th></tr></thead><tbody>${h.c.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table>` : ''}${ul('Astuces', h.a, 'ul')}<p class="mute src">Résumé de plusieurs guides de joueurs, au 27 décembre 2026. Une mise à jour du jeu peut changer un détail.</p></div></div>`;
+    d.innerHTML = `<div class="in">${head(helpT(k))}<div class="scroll">${ul('Pour débloquer', h.u, 'ul')}${ul('Méthode', h.m, 'ol')}${h.c ? `<h3>Commandes</h3><table><thead><tr><th>Action</th><th>PS5</th><th>Xbox</th></tr></thead><tbody>${h.c.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table>` : ''}${ul('Astuces', h.a, 'ul')}<p class="mute src">Résumé de plusieurs guides de joueurs, au 27 décembre 2026. Une mise à jour du jeu peut changer un détail.</p></div></div>`;
   }
+  d.hidden = false; $('helpT').focus({ preventScroll: true });
+}
+/* question posée avant de tracer, quand la réponse change les lieux accessibles */
+const ASK = {
+  ch: ['Où en es-tu dans l\'histoire ?', 'Le tracé ne contiendra que ce qui est accessible à ton avancée.', () => CH.slice(1).map(c => [c[0], c[1]])],
+  med: ['Tes méditations sont-elles ouvertes ?', 'Dans le jeu, ouvre la carte et le filtre Exploration. Laquelle de ces deux lignes vois-tu ?', () => [['oui', 'Méditer à travers la Leonida', 'Tout est ouvert'], ['non', 'Apprendre à méditer ensemble', 'La séance du chapitre 1 a été ratée : je la place en premier'], ['?', 'Je ne sais pas', 'Je considère que tout est ouvert']]],
+};
+let askGo = false;
+function ask(k, only) {
+  const d = $('help'), [t, s, o] = ASK[k]; askGo = !only; helpFrom = document.activeElement;
+  d.innerHTML = `<div class="in"><header><h2 id="helpT" tabindex="-1">${esc(t)}</h2><button type="button" class="btn sq" id="hx" aria-label="Fermer">${ico('x')}</button></header><div class="scroll"><p>${esc(s)}</p>${o().map(x => `<button type="button" class="hit" data-ans="${k}:${x[0]}"><span class="grow"><b>${esc(x[1])}</b>${x[2] ? `<small>${esc(x[2])}</small>` : ''}</span>${ico('next')}</button>`).join('')}</div></div>`;
   d.hidden = false; $('helpT').focus({ preventScroll: true });
 }
 function closeHelp() { $('help').hidden = true; if (helpFrom && helpFrom.isConnected) helpFrom.focus({ preventScroll: true }); }
@@ -374,8 +456,8 @@ function closeHelp() { $('help').hidden = true; if (helpFrom && helpFrom.isConne
 let openT = '';
 const GRADE = ['', ['Or', '#b98a00'], ['Argent', '#74808f'], ['Bronze', '#a8643a']];
 function tRow(t) {
-  const q = t.q && Object.keys(t.q)[0], n = t.need ? [partsOf(t), t.need] : t.k === 'pma' ? [Math.max(0, 18 - medLeft() * 2), 18] : q ? [CNT[q], t.q[q]] : t.k === 'road' ? [Math.floor(TOTAL), 100] : null, on = !!TD[t.k];
-  return `<div class="tro${on ? ' done' : ''}"><button type="button" class="go" data-tro="${t.k}" aria-expanded="${openT === t.k}"><span class="dot" style="background:${GRADE[t.g][1]}" aria-label="${GRADE[t.g][0]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${n && !on ? `<span class="tp"><span class="bar"><i style="width:${Math.min(100, n[0] / n[1] * 100)}%"></i></span><small>${nf(Math.min(...n))}/${nf(n[1])}</small></span>` : ''}</span></button><button type="button" class="tick" data-got="${t.k}" aria-pressed="${on}" aria-label="Trophée ${esc(t.n)} obtenu">${ico('check')}</button>${openT === t.k ? tMore(t) : ''}</div>`;
+  const q = t.q && Object.keys(t.q)[0], n = t.need ? [partsOf(t), t.need] : t.k === 'pma' ? [8 - medPs().filter(isDuo).length, 8] : q ? [CNT[q], t.q[q]] : t.k === 'road' ? [Math.floor(TOTAL), 100] : null, on = !!TD[t.k];
+  return `<div class="tro${on ? ' done' : ''}"><button type="button" class="go" data-tro="${t.k}" aria-expanded="${openT === t.k}"><span class="dot" style="background:${GRADE[t.g][1]}" aria-label="${GRADE[t.g][0]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}${t.k === 'pma' && !on ? n[0] < 8 ? ' Puis l\'ascension, au mont Kalaga.' : ' Il reste l\'ascension, au mont Kalaga.' : ''}</small>${n && !on ? `<span class="tp"><span class="bar"><i style="width:${Math.min(100, n[0] / n[1] * 100)}%"></i></span><small>${nf(Math.min(...n))}/${nf(n[1])}</small></span>` : ''}</span></button><button type="button" class="tick" data-got="${t.k}" aria-pressed="${on}" aria-label="Trophée ${esc(t.n)} obtenu">${ico('check')}</button>${openT === t.k ? tMore(t) : ''}</div>`;
 }
 function tMore(t) {
   const pin = BY['trophy-' + t.k] || t.at && BY[t.at[0]], q = t.q && RQ[Object.keys(t.q)[0]];
@@ -654,10 +736,10 @@ function drawCard() {
   const c = $('card'), p = sel && BY[sel];
   c.hidden = !p; if (!p) return;
   const k = KIND[p.k], q = RQ[p.r];
-  const tk = trophyOf(p), t = p.k !== 'arcade' && p.k !== 'meditation' && TR[tk], req = q && q.k !== 'trophy';
-  const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Repères' ? '' : 'Ne sert pas au platine';
+  const st = !k[2].startsWith('Hors') && stepOf(p), tk = trophyOf(p), t = p.k !== 'arcade' && p.k !== 'meditation' && TR[tk], req = q && q.k !== 'trophy';
+  const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : st ? '' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Repères' ? '' : 'Ne sert pas au platine';
   c.innerHTML = `<header>${OV ? mini(p) : dot(p.k)}<div><h2>${esc(p.n)}</h2><small class="kd"><i style="background:${k[1]}"></i>${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small>${OV ? `<p class="wh"><b>${esc(where(p).a)}</b>${where(p).b ? '<br>' + esc(where(p).b) : ''}</p>` : ''}</div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
-${p.d ? `<p>${esc(p.d)}</p>` : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${TD[tk] ? '<small>Trophée obtenu</small>' : ''}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
+${lockOf(p) ? `<p class="lock">${ico('lock')}<span>${esc(lockOf(p))}</span></p>` : ''}${st ? `<div class="step"><b class="fr">${frac(st)}</b><span><b>${esc(st[2])}</b>${st[3] ? `<small>${esc(st[3])}</small>` : ''}<span class="bar"><i style="width:${Math.min(100, st[0] / st[1] * 100)}%"></i></span></span></div>` : ''}${isDuo(p) ? `<div class="duo">${DUO.map(d => `<button type="button" data-duo="${d[0]}${p.id}" aria-pressed="${has(p.id) || !!val(d[0] + p.id, 0)}">${ico('check')}${d[1]}</button>`).join('')}</div>` : ''}${p.d ? `<p>${esc(p.d)}</p>` : ''}${p.k === 'meditation' && !p.g && !has(p.id) && !medSure() && val('ch', '') !== '1' ? '<p><button type="button" class="link" data-ask="med">L\'option « Méditer » n\'apparaît pas ?</button></p>' : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${TD[tk] ? '<small>Trophée obtenu</small>' : ''}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
 <div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>`}<button type="button" class="btn" data-far="${p.id}">${farOn ? 'Voir de près' : 'Voir de loin'}</button><button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
 }
 const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; farOn = false; calmMap(); $('card').hidden = true; drawNext(); if (P === 'peek') pos('peek', true); if (h) paint(); else paintSel(); };
@@ -681,15 +763,24 @@ function cheer() {
 }
 function toggle(id) {
   const on = !has(id), was = nextI(), p = BY[id], off = on && R && was >= 0 && R.ids.includes(id) && (lateR || R.ids[was] !== id), old = R;
-  setFound(id, on);
+  setFound(id, on); if (!on && isDuo(p)) DUO.forEach(d => setVal(d[0] + id, 0));
   if (R && R.buy && R.buy[id]) for (const k of R.buy[id]) setVal(k, on ? 1 : 0);
   if (p.r === 'range' && on) toast('Pense à saisir tes médailles d\'or dans Suivi.', () => { setFound(id, false); refresh(); });
-  else toast(on ? 'Fait : ' + p.n : 'Remis à faire', () => { setFound(id, !on); refresh(); });
+  else toast(on ? 'Fait : ' + p.n + after(p) : 'Remis à faire', () => { setFound(id, !on); refresh(); });
   if (on && sel === id) closeCard();
   refresh();
   const n = nextI(); if (R && on && n >= 0 && n !== was && map && !wide() && !off) focusLeg(n);
   if (off && n >= 0) reorder(null, () => { setFound(id, false); if (old.buy && old.buy[id]) for (const k of old.buy[id]) setVal(k, 0); });
   if (R && on && n < 0 && was >= 0) toast('Session terminée. ' + headline() + '.');
+}
+/* compteur à jour, juste après avoir coché */
+const after = p => { compute(); const s = stepOf(p); return s ? ' (' + frac(s) + ')' : ''; };
+/* séance d'un seul personnage : le lieu est fait quand les deux y sont */
+function toggleDuo(k) {
+  const id = k.slice(3), o = DUO.find(d => d[0] !== k.slice(0, 3)), w = DUO.find(d => d[0] === k.slice(0, 3));
+  if (has(id)) { toggle(id); setVal(o[0] + id, 1); toast('Séance de ' + w[1] + ' remise à faire'); return refresh(); }
+  if (!val(k, 0) && val(o[0] + id, 0)) return toggle(id);
+  setVal(k, val(k, 0) ? 0 : 1); toast(val(k, 0) ? 'Séance de ' + w[1] + ' faite. Reste ' + o[1] + ', au même endroit.' : 'Séance de ' + w[1] + ' remise à faire'); refresh();
 }
 function focusLeg(i) {
   const l = R.legs[i].p, b = new maplibregl.LngLatBounds(); for (let j = 0; j < l.length; j += 2) b.extend(LL(l[j], l[j + 1]));
@@ -736,6 +827,9 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.t) return go(d.t);
   if (d.help) return d.help === '*' ? openHelp('') : openHelp(d.help, d.back);
+  if (d.duo) return toggleDuo(d.duo);
+  if (d.ask) return ask(d.ask, true);
+  if (d.ans) { const [k, v] = d.ans.split(':'); closeHelp(); setVal(k === 'ch' ? 'ch' : 'med1', v); refresh(); return askGo ? makeRoute() : k === 'med' ? toast(v === 'non' ? 'Commence par « Apprendre à méditer ensemble » : il est maintenant sur la carte.' : 'C\'est noté. Place-toi à l\'endroit exact décrit sur la fiche.') : undefined; }
   if (d.view) { setConf('view', d.view); refresh(); return; }
   if (d.tro) { openT = openT === d.tro ? '' : d.tro; return drawTrack(); }
   if (d.got) return toggleT(d.got);

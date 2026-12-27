@@ -117,12 +117,14 @@
     const m = (i, j) => M[i * n + j];
     const cost = (p, c) => next[p] < 0 ? m(p, c) : m(p, c) + m(c, next[p]) - m(p, next[p]);
     let route = [0], time = 0;
+    /* arrêt « late » : il n'apparaît dans le jeu qu'une fois tous les arrêts « need » faits, donc jamais avant eux */
+    const lt = P.findIndex(p => p.late), pre = lt > 0 ? P[lt].need.map(id => P.findIndex(p => p.id === id)) : [];
     inR[0] = 1;
     const full = c => {
       bc[c] = Infinity;
       for (const p of route) { const d = cost(p, c); if (d < bc[c]) { bc[c] = d; bp[c] = p; } }
     };
-    const open = c => !inR[c] && left[P[c].q] > 0 && !(P[c].g && used.has(P[c].g));
+    const open = c => c !== lt && !inR[c] && left[P[c].q] > 0 && !(P[c].g && used.has(P[c].g));
     function fill() {
       for (let c = 1; c < n; c++) if (open(c)) full(c);
       for (;;) {
@@ -152,10 +154,11 @@
        Au-delà : améliorations locales, puis secousses répétées en gardant le meilleur ordre trouvé. */
     function exact() {
       const L = route.length - 1, F = 1 << L, D = new Float64Array(F * L).fill(Infinity), B = new Int8Array(F * L).fill(-1), at = i => route[i + 1];
-      for (let i = 0; i < L; i++) D[(1 << i) * L + i] = m(0, at(i));
+      const lb = lt > 0 ? route.indexOf(lt) - 1 : -1, pm = lb < 0 ? 0 : pre.reduce((a, i) => a | 1 << route.indexOf(i) - 1, 0);
+      for (let i = 0; i < L; i++) if (i !== lb || !pm) D[(1 << i) * L + i] = m(0, at(i));
       for (let S = 1; S < F; S++) for (let i = 0; i < L; i++) {
         const d = D[S * L + i]; if (d === Infinity) continue;
-        for (let j = 0; j < L; j++) if (!(S >> j & 1)) { const k = (S | 1 << j) * L + j, t = d + m(at(i), at(j)); if (t < D[k]) { D[k] = t; B[k] = i; } }
+        for (let j = 0; j < L; j++) if (!(S >> j & 1) && (j !== lb || (S & pm) === pm)) { const k = (S | 1 << j) * L + j, t = d + m(at(i), at(j)); if (t < D[k]) { D[k] = t; B[k] = i; } }
       }
       let e = 0; for (let i = 1; i < L; i++) if (D[(F - 1) * L + i] < D[(F - 1) * L + e]) e = i;
       const o = []; for (let S = F - 1, i = e; i >= 0;) { o.push(at(i)); const q = B[S * L + i]; S ^= 1 << i; i = q; }
@@ -224,7 +227,7 @@
         let b = -1, bg = 1, bi = 0;
         for (let c = 1; c < n; c++) {
           const Q = P[c];
-          if (inR[c] || Q.q !== O.q || Q.w !== O.w || Q.v < O.v || Q.g && Q.g !== O.g && used.has(Q.g)) continue;
+          if (c === lt || inR[c] || Q.q !== O.q || Q.w !== O.w || Q.v < O.v || Q.g && Q.g !== O.g && used.has(Q.g)) continue;
           for (let y = 0; y < route.length; y++) {
             if (y === x) continue;
             const p = route[y], q = y === x - 1 ? z : y + 1 < route.length ? route[y + 1] : -1;
@@ -249,6 +252,16 @@
       if (route.length === k && !sw) break;
     }
     if (budget < Infinity) improve(300);
+    if (lt > 0 && left[P[lt].q] > 0 && pre.every(i => i > 0 && inR[i])) {
+      const r = route.slice();
+      if (route.length <= 16) { route.push(lt); exact(); }
+      else {
+        let b = 0, bd = Infinity;
+        for (let i = Math.max(...pre.map(x => route.indexOf(x))); i < route.length; i++) { const d = m(route[i], lt) + (i + 1 < route.length ? m(lt, route[i + 1]) - m(route[i], route[i + 1]) : 0); if (d < bd) { bd = d; b = i; } }
+        route.splice(b + 1, 0, lt);
+      }
+      if (len() > budget) route = r;
+    }
     return route;
   }
 
@@ -298,8 +311,9 @@
       const [P, M] = cheap(C);
       const r = plan(P, M, q.quotas, Infinity), inn = new Set(r);
       // garde aussi les remplaçants les plus proches du trajet, pour choisir ensuite avec les vrais temps de route
-      const alt = []; for (let c = 1; c < P.length; c++) if (!inn.has(c)) { let d = Infinity; for (const p of r) d = Math.min(d, M[p * P.length + c]); alt.push([d, c]); }
+      const alt = []; for (let c = 1; c < P.length; c++) if (!inn.has(c) && !P[c].late) { let d = Infinity; for (const p of r) d = Math.min(d, M[p * P.length + c]); alt.push([d, c]); }
       alt.sort((a, b) => a[0] - b[0]);
+      if (P.some(p => p.late) && !r.some(i => P[i].late)) alt.unshift([0, P.findIndex(p => p.late)]);
       C = [...r.slice(1), ...alt.slice(0, Math.max(0, Math.min(200, 420 - r.length))).map(x => x[1])].map(i => P[i]);
       if (tick) tick(.15);
     }
