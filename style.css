@@ -166,3 +166,13 @@ svg.man{width:auto;display:block;overflow:visible}
 .vars{padding:0 0 10px 10px;border-left:3px solid var(--line);margin:0 0 10px 12px}.vars button{display:flex;gap:10px;align-items:center;width:100%;min-height:46px;text-align:left;padding:4px 0}.vars button span:nth-child(2){flex:1;overflow-wrap:anywhere}.vars em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
 @media(min-width:860px){#picker .in{height:84%}}
 .dot.rep{background:#fff;border-radius:10px;box-shadow:inset 0 0 0 2.6px currentColor}.kind[aria-pressed=false] .dot.rep{color:var(--mute)!important}
+.dfs{border-top:1px solid var(--line)}.dfs summary{display:flex;align-items:center;min-height:50px;font-weight:600;cursor:pointer;list-style:none}.dfs summary::-webkit-details-marker{display:none}.dfs summary em{margin-left:auto;font-style:normal;color:var(--mute);font-variant-numeric:tabular-nums}.dfs summary::after{content:'';width:9px;height:9px;border:solid var(--mute);border-width:0 2.2px 2.2px 0;transform:rotate(45deg);margin:-5px 6px 0 14px;transition:transform .2s}.dfs[open] summary::after{transform:rotate(-135deg);margin-top:5px}
+.df{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.df span{flex:1}.df b{display:block;font-weight:600;line-height:1.25}.df small{display:block;color:var(--mute);font-size:14px;line-height:1.35}.df i{font-style:normal;color:var(--hot)}
+/* finitions */
+.bar i,#pct i{background:linear-gradient(90deg,#d81e64,#ff8a5c)}
+#toast{animation:drop .28s cubic-bezier(.2,.9,.3,1.15)}#toast.win{padding:10px 10px 10px 12px;border-radius:20px}#toast.win small{display:block;font-size:13.5px;color:#f3cfe0;font-weight:500}#toast.win b{font-weight:700;font-size:17px;line-height:1.2;display:block}
+.medal{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;box-shadow:0 0 0 3px #ffffff30;animation:pop .6s cubic-bezier(.2,1.6,.4,1) both}.medal svg{width:23px;height:23px}
+.modal{animation:fade .18s}.modal .in{animation:rise .26s cubic-bezier(.2,.8,.3,1)}#card{animation:rise .22s cubic-bezier(.2,.8,.3,1)}
+.btn:active,.round:active,.tick:active{filter:brightness(.94);transform:scale(.97)}
+@keyframes drop{from{opacity:0;translate:0 -14px}}@keyframes pop{from{transform:scale(.2) rotate(-40deg)}}@keyframes fade{from{opacity:0}}@keyframes rise{from{opacity:0;translate:0 26px}}
+@media(prefers-reduced-motion:reduce){#toast,.medal,.modal,.modal .in,#card{animation:none}}

@@ -121,9 +121,13 @@ function auto(q) {
   const u = new Set(); for (const p of REQP[q.k] || []) if (has(p.id)) u.add(p.g || p.id);
   return u.size * (q.u || 1);
 }
+/* espaces insécables : la ponctuation française ne passe jamais seule à la ligne */
+const nbsp = o => { for (const k in o) if (typeof o[k] === 'string') o[k] = o[k].replace(/« /g, '«\u00a0').replace(/ (?=[»:;!?$%€](?:\W|$))/g, '\u00a0'); else if (o[k] && typeof o[k] === 'object') nbsp(o[k]); };
+[HELP, TROPHY, DEFIS, REQ].forEach(nbsp);
 const max = q => q.tot || q.n;
-const count = q => Math.max(0, Math.min(q.money ? 1e9 : max(q), auto(q) + (q.story ? 0 : +val('x:' + q.k, 0) || 0)));
-const setCount = (q, n) => setVal('x:' + q.k, Math.max(0, Math.min(q.money ? 1e9 : max(q), n)) - auto(q));
+const DF = Object.values(DEFIS).flat(), dfN = () => DF.filter(d => val('df:' + d[0], 0)).length;
+const count = q => q.k === 'challenge' ? Math.max(dfN(), Math.min(max(q), +val('x:challenge', 0) || 0)) : Math.max(0, Math.min(q.money ? 1e9 : max(q), auto(q) + (q.story ? 0 : +val('x:' + q.k, 0) || 0)));
+const setCount = (q, n) => q.k === 'challenge' ? setVal('x:challenge', Math.max(0, Math.min(max(q), n))) : setVal('x:' + q.k, Math.max(0, Math.min(q.money ? 1e9 : max(q), n)) - auto(q));
 let CNT = {}, TOTAL = 0;
 function compute() {
   GF = {}; for (const p of PINS) if (p.g && has(p.id)) GF[p.g] = 1;
@@ -302,7 +306,7 @@ function drawTrack() {
   const done = REQ.filter(q => CNT[q.k] >= q.n).length; let c = '';
   const grp = c => TROPHY.filter(t => t.c === c), got = c => grp(c).filter(t => TD[t.k]).length;
   const fold = (c, t, p) => `<details class="tg" id="tg-${c}"${tOpen[c] ? ' open' : ''}><summary><span>${t}</span><em>${got(c)}/${grp(c).length}</em></summary><p class="mute">${p}</p>${grp(c).sort((a, b) => !!TD[a.k] - !!TD[b.k]).map(tRow).join('')}</details>`;
-  el.innerHTML = `<div class="big100"><b>${TN}</b><span class="mute">trophées sur 54 avant le platine</span></div><div class="bar"><i style="width:${TN / 54 * 100}%"></i></div>
+  el.innerHTML = `<div class="big100"><b>${TN}</b><span class="mute">${TN < 2 ? 'trophée' : 'trophées'} sur 54 avant le platine</span></div><div class="bar"><i style="width:${TN / 54 * 100}%"></i></div>
 <button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button>` +
     fold('x', 'À faire en plus du 100 %', 'Ces trophées ne viennent pas tout seuls en suivant la liste du 100 %.') + fold('l', 'Avec la liste du 100 %', 'Ils tombent en avançant dans la liste ci-dessous.') + fold('h', 'Avec l\'histoire', 'Impossible de les manquer.') +
     `<h2 style="margin-top:26px">Liste du 100 %</h2><div class="big100 sm"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
@@ -361,12 +365,17 @@ function toggleT(k) {
 }
 const viewSeg = () => `<div class="seg" data-v0="1">${[['plat', 'Utile au platine'], ['all', 'Tout']].map(o => `<button type="button" data-view="${o[0]}" aria-pressed="${plat() === (o[0] === 'plat')}">${o[1]}</button>`).join('')}</div>`;
 
+let openD = '';
 function more(q) {
   const n = CNT[q.k], pins = REQP[q.k] || (q.from && REQP[q.from]);
   let h = `<div class="more">${q.h ? `<p class="mute">${esc(q.h)}</p>` : ''}`;
   if (q.story) h += `<select id="ch2" aria-label="Ton avancée dans l'histoire">${CH.map(c => `<option value="${c[0]}"${c[0] === String(val('ch', '')) ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>`;
   else if (q.sets) h += `<div class="sets">${setsOf(q.k).map(s => `<div><span>${esc(s.s)}</span><em>${s.got}/${s.tot}</em><button type="button" class="tick" data-set="${esc(q.k + ':' + s.s)}" aria-pressed="${s.ok}" aria-label="Marquer la série ${esc(s.s)} complète">${ico('check')}</button></div>`).join('')}</div>`;
-  else h += `<div class="step"><button type="button" class="btn sq" data-step="-1" aria-label="Retirer">${ico('minus')}</button><input type="text" inputmode="numeric" id="num" aria-label="${esc(q.t)}" value="${nf(n)}"><button type="button" class="btn sq" data-step="1" aria-label="Ajouter">${ico('plus')}</button></div>${pins && !q.man ? '<p class="mute">Si tu en as déjà fait avant d\'utiliser la carte, règle le total ici.</p>' : ''}`;
+  else h += `${q.k === 'challenge' ? '<p class="mute">Coche tes défis ci-dessous, ou règle juste le total. La carte garde le plus grand des deux.</p>' : ''}<div class="step"><button type="button" class="btn sq" data-step="-1" aria-label="Retirer">${ico('minus')}</button><input type="text" inputmode="numeric" id="num" aria-label="${esc(q.t)}" value="${nf(n)}"><button type="button" class="btn sq" data-step="1" aria-label="Ajouter">${ico('plus')}</button></div>${pins && !q.man ? '<p class="mute">Si tu en as déjà fait avant d\'utiliser la carte, règle le total ici.</p>' : ''}`;
+  if (q.k === 'challenge') h += `<div class="seg" style="margin:4px 0 6px">${[[0, 'Tous'], [1, 'Restants']].map(o => `<button type="button" data-dleft="${o[0]}" aria-pressed="${+conf('dleft', 0) === o[0]}">${o[1]}</button>`).join('')}</div>` + Object.keys(DEFIS).map(c => {
+    const L = DEFIS[c], f = L.filter(d => val('df:' + d[0], 0)).length, V = +conf('dleft', 0) ? L.filter(d => !val('df:' + d[0], 0)) : L;
+    return `<details class="dfs" data-dcat="${c}"${openD === c ? ' open' : ''}><summary>${c}<em>${f}/10</em></summary>${V.map(d => `<div class="df"><span><b>${esc(d[1])}</b><small>${esc(d[2])}${d[3] ? ' <i>Difficile, à laisser pour la fin.</i>' : ''}</small></span><button type="button" class="tick" data-df="${d[0]}" aria-pressed="${!!val('df:' + d[0], 0)}" aria-label="${esc(d[1])}, réussi">${ico('check')}</button></div>`).join('') || '<p class="mute">Tout est fait ici.</p>'}</details>`;
+  }).join('');
   if (HELP[q.k]) h += `<div class="row helps">${helpBtn(q.k, 'grow')}${q.k === 'optional' ? `<button type="button" class="btn wide" data-help="fishing">${ico('fishing')}Pêche</button>` : ''}</div>`;
   if (pins) h += `<div class="row"><button type="button" class="btn grow" data-show="${q.k}">Voir sur la carte</button>${n < q.n ? `<button type="button" class="btn grow" data-trace="${q.from || q.k}">Tracer</button>` : ''}</div>`;
   return h + '</div>';
@@ -594,9 +603,20 @@ const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; $('card'
 
 let toastT = 0, undo = null;
 function toast(t, fn) {
-  undo = fn || null;
+  undo = fn || null; $('toast').classList.remove('win');
   $('toast').innerHTML = `<span>${esc(t)}</span>${fn ? '<button type="button" id="undo">Annuler</button>' : ''}`;
   $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, fn ? 5000 : 4000);
+}
+/* petite fête quand un trophée ou une exigence vient d'être terminé ; rien au chargement ni à la restauration d'une sauvegarde */
+let WON = null;
+function cheer() {
+  const now = new Set([...TROPHY.filter(t => TD[t.k]).map(t => 't:' + t.k), ...REQ.filter(q => CNT[q.k] >= q.n).map(q => 'q:' + q.k)]);
+  const add = WON ? [...now].filter(k => !WON.has(k)) : []; WON = now;
+  if (!add.length || add.length > 4) return;
+  const ts = add.filter(k => k[0] === 't').map(k => TR[k.slice(2)]), t = ts[0], q = !t && RQ[add[0].slice(2)];
+  const el = $('toast'), back = el.hidden ? null : undo;
+  toast('', back); el.classList.add('win');
+  el.firstElementChild.outerHTML = `<span class="medal" style="background:${t ? GRADE[t.g][1] : 'var(--sea)'}">${ico(t ? 'trophy' : 'check')}</span><span><small>${t ? (TN >= 54 ? 'Platine débloqué, bravo !' : ts.length > 1 ? ts.length + ' trophées obtenus' : `Trophée obtenu, ${TN} sur 54`) : 'Exigence terminée'}</small><b>${esc(t ? ts.map(x => x.n).join(', ') : q.t)}</b></span>`;
 }
 function toggle(id) {
   const on = !has(id), was = nextI(), p = BY[id];
@@ -664,6 +684,8 @@ document.addEventListener('click', async e => {
     refresh(); pos('peek'); return id && !(t.show && t.show[0] !== 'trophy') ? openPin(id, true) : fitAll();
   }
   if (d.goto) return goTo(d.goto);
+  if (d.df) { openD = b.closest('details').dataset.dcat; const k = 'df:' + d.df; setVal(k, val(k, 0) ? 0 : 1); return refresh(); }
+  if (d.dleft) { const o = document.querySelector('.dfs[open]'); openD = o ? o.dataset.dcat : ''; setConf('dleft', +d.dleft); return refresh(); }
   if (d.fit) { fitId = d.fit; drawFit(); $('body').scrollTop = 0; if (!wide()) pos('full'); return; }
   if (d.slot) return openPicker(+d.slot);
   if (d.who) { const f = fitOf(fitId); f.w = d.who; if (f.w === 'j') { f.p = { ...f.p }; let n = 0; for (const p of pieces(f)) if (p.o[3]) { delete f.p[p.sl]; n++; } if (n) toast('Pièces réservées à Lucia retirées.'); } saveFit(f); return drawFit(); }
@@ -741,7 +763,7 @@ function refresh() {
   $('pct').firstElementChild.innerHTML = plat() ? ico('trophy') + TN + '/54' : pc(TOTAL) + ' %'; $('pct').querySelector('i').style.width = (plat() ? TN / 54 * 100 : TOTAL) + '%';
   drawRoute(); drawNext(); drawTrack(); drawFit(); drawMapTab(); if (sel) drawCard();
   if (P === 'peek') pos('peek', true);
-  paint();
+  paint(); cheer();
 }
 
 /* ---------- carte ---------- */
