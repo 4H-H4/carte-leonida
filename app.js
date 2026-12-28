@@ -499,7 +499,7 @@ function drawTrack() {
       return `${h}<div class="req${ok ? ' ok' : ''}"><button type="button" data-req="${q.k}" aria-expanded="${openReq === q.k}"><span><b>${esc(q.t)}</b><small>vaut ${q.w} %</small></span><span class="c">${nf(n)}${u} / ${nf(q.n)}${u}</span><span class="bar"><i style="width:${Math.min(100, n / q.n * 100)}%"></i></span></button>${openReq === q.k ? more(q) : ''}</div>`;
     }).join('') + `<h3>Sauvegarde</h3><p class="mute" id="sync"></p>
 <details id="bk"><summary>Copier ou restaurer ma progression</summary><textarea id="bkt" aria-label="Sauvegarde" placeholder="Colle ici ta sauvegarde"></textarea><div class="row" style="margin-top:8px"><button class="btn grow" type="button" id="bkc">${ico('copy')}Copier</button><button class="btn grow" type="button" id="bkr">Restaurer</button></div></details>
-<p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Trophées recoupés entre PowerPyx et ProgressBar, au 27 décembre 2026. Icônes Lucide, carte MapLibre.</p>`;
+<p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a> et <a href="https://jeanropke.github.io/GTAVIMap/" style="color:inherit">altitudes GTAVIMap (jeanropke)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Trophées recoupés entre PowerPyx et ProgressBar, au 27 décembre 2026. Icônes Lucide, carte MapLibre.</p>`;
   showSync();
 }
 /* ---------- aide par activité ---------- */
@@ -1208,15 +1208,17 @@ function set3d(on, quiet) {
   try {
     if (on) {
       try { localStorage['leonida100.3d'] = '1'; } catch (e) {}
-      LOW = LOW0(true); map.setMaxPitch(62); map.setTerrain({ source: 'dem3', exaggeration: 1.15 });
+      LOW = LOW0(true); map.setMaxPitch(62); map.setTerrain({ source: 'dem3', exaggeration: 1.25 });
       map.setLayoutProperty('building', 'visibility', 'none');
+      /* roche, falaises et forêt de la montagne : seulement en 3D, la carte à plat garde ses teintes */
+      map.addLayer({ id: 'roche', type: 'raster', source: 'roche', paint: { 'raster-fade-duration': 0, 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, .7, 5, 1] } }, 'building');
       map.addLayer({ id: 'bat3', type: 'fill-extrusion', source: 'g-building', minzoom: 6, filter: ['>', ['get', 'h'], 0], paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'h'], 0, '#a5adc6', 20 * MZ, '#97a1c0', 90 * MZ, '#8792b8', 250 * MZ, '#7682ad'], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 6, 0, 6.8, ['get', 'h']], 'fill-extrusion-opacity': .88, 'fill-extrusion-vertical-gradient': true } }, 'rc');
       map.dragRotate.enable(); map.touchPitch.enable(); map.touchZoomRotate.enableRotation();
       map.easeTo({ pitch: 55, bearing: -12, zoom: Math.max(map.getZoom(), 5.4), duration: calm ? 0 : 900 });
       if (!conf('3dn', 0) && !quiet) { setConf('3dn', 1); toast('Deux doigts pour tourner et incliner. Routes, côtes et emprise des bâtiments : tracé du jeu. Relief et hauteurs : estimés.'); }
     } else {
       try { delete localStorage['leonida100.3d']; } catch (e) {}
-      if (map.getLayer('bat3')) map.removeLayer('bat3');
+      for (const id of ['bat3', 'roche']) if (map.getLayer(id)) map.removeLayer(id);
       map.setLayoutProperty('building', 'visibility', 'visible'); map.dragRotate.disable(); map.touchPitch.disable(); map.touchZoomRotate.disableRotation();
       map.setTerrain(null); LOW = LOW0(false);
       if (calm) map.jumpTo({ pitch: 0, bearing: 0 }); else map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
@@ -1247,6 +1249,7 @@ async function initMap(base) {
   /* bâtiments en mètres, avec leur hauteur ; relief en tuiles */
   src0['g-building'] = { type: 'geojson', maxzoom: 10, tolerance: .3, data: FC(base.building.map(([h, ...p]) => ({ type: 'Feature', properties: { h: h * MZ }, geometry: { type: 'Polygon', coordinates: p.map(r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(LL(r[i], r[i + 1])); return o; }) } }))) };
   for (const k of ['dem', 'dem3']) src0[k] = { type: 'raster-dem', tiles: [new URL('dem/', document.baseURI).href + '{z}/{x}/{y}.png' + VQ], tileSize: 256, encoding: 'mapbox', minzoom: 4, maxzoom: 7, bounds: [...LL(128 * 32, 896 * 32), ...LL(640 * 32, 128 * 32)] };
+  src0.roche = { type: 'raster', tiles: [new URL('roche/', document.baseURI).href + '{z}/{x}/{y}.webp' + VQ], tileSize: 512, minzoom: 6, maxzoom: 8, bounds: [...LL(225 * 32, 435 * 32), ...LL(600 * 32, 235 * 32)] };
   src0.rail = { type: 'geojson', data: FC(base.rails.map(r => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring(r) } }))) };
   const g = [[], [], [], [], [], []], n = roadsData.n;
   for (const [k, a, b, , p] of roadsData.e) { if (k === 4) continue; const c = [LL(n[2 * a], n[2 * a + 1])]; for (let i = 0; i < p.length; i += 2) c.push(LL(p[i], p[i + 1])); c.push(LL(n[2 * b], n[2 * b + 1])); g[k].push(c); }
