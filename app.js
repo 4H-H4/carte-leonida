@@ -499,7 +499,7 @@ function drawTrack() {
       return `${h}<div class="req${ok ? ' ok' : ''}"><button type="button" data-req="${q.k}" aria-expanded="${openReq === q.k}"><span><b>${esc(q.t)}</b><small>vaut ${q.w} %</small></span><span class="c">${nf(n)}${u} / ${nf(q.n)}${u}</span><span class="bar"><i style="width:${Math.min(100, n / q.n * 100)}%"></i></span></button>${openReq === q.k ? more(q) : ''}</div>`;
     }).join('') + `<h3>Sauvegarde</h3><p class="mute" id="sync"></p>
 <details id="bk"><summary>Copier ou restaurer ma progression</summary><textarea id="bkt" aria-label="Sauvegarde" placeholder="Colle ici ta sauvegarde"></textarea><div class="row" style="margin-top:8px"><button class="btn grow" type="button" id="bkc">${ico('copy')}Copier</button><button class="btn grow" type="button" id="bkr">Restaurer</button></div></details>
-<p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a> et <a href="https://jeanropke.github.io/GTAVIMap/" style="color:inherit">altitudes GTAVIMap (jeanropke)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Trophées recoupés entre PowerPyx et ProgressBar, au 27 décembre 2026. Icônes Lucide, carte MapLibre.</p>`;
+<p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Altitudes de repère : <a href="https://jeanropke.github.io/GTAVIMap/" style="color:inherit">GTAVIMap (jeanropke)</a>. Trophées recoupés entre PowerPyx et ProgressBar, au 27 décembre 2026. Icônes Lucide, carte MapLibre.</p>`;
   showSync();
 }
 /* ---------- aide par activité ---------- */
@@ -1190,7 +1190,10 @@ function fitRoute() {
 let is3d = false;
 /* définition : pleine à l'arrêt. En mouvement, LOW s'ajuste par petits pas à ce que l'appareil tient, sans descendre là où ça se verrait.
    On passe à côté de map.resize(), qui interromprait le geste en cours : la taille change juste avant le dessin de l'image suivante, donc sans clignoter. */
-const FULL = Math.min(3, window.devicePixelRatio || 1), LOW0 = on => on ? Math.min(FULL, 2.3) : FULL; let LOW = FULL, sharpT = 0, want = 0;
+const FULL = Math.min(3, window.devicePixelRatio || 1), LOW0 = on => on ? Math.min(FULL, 2.3) : FULL; /* finesse du sol en 3D : la carte y est peinte sur des carreaux de 512 × ce nombre de points */
+const FINE3D = +(new URLSearchParams(location.search).get('q3') || Math.min(3, Math.ceil(FULL)));
+const ground = n => { try { const P = map.painter, C = P.renderToTexture.constructor; if (map.terrain.qualityFactor === n) return; map.terrain.qualityFactor = n; P.renderToTexture.destruct(); P.renderToTexture = new C(P, map.terrain); map.triggerRepaint(); } catch (e) {} };
+let LOW = FULL, sharpT = 0, want = 0;
 const sharp = r => { clearTimeout(sharpT); if (Math.abs(map.getPixelRatio() - r) < .01) { want = 0; return; } want = r; map.triggerRepaint(); };
 function sharpen() {
   const draw = map._render;
@@ -1209,6 +1212,7 @@ function set3d(on, quiet) {
     if (on) {
       try { localStorage['leonida100.3d'] = '1'; } catch (e) {}
       LOW = LOW0(true); map.setMaxPitch(62); map.setTerrain({ source: 'dem3', exaggeration: 1.25 });
+      ground(FINE3D);
       map.setLayoutProperty('building', 'visibility', 'none');
       /* roche, falaises et forêt de la montagne : seulement en 3D, la carte à plat garde ses teintes */
       map.addLayer({ id: 'roche', type: 'raster', source: 'roche', paint: { 'raster-fade-duration': 0, 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, .7, 5, 1] } }, 'building');
@@ -1235,12 +1239,34 @@ function watch() {
     const m = T.sort((a, b) => a - b)[T.length >> 1], least = Math.min(FULL, 1.5); T = [];
     if (m < 90 && is3d) try { delete localStorage['leonida100.3d']; } catch (e) {}
     if (m > 36 && LOW > least) LOW = Math.max(least, LOW - .35); else if (m < 20 && LOW < FULL) LOW = Math.min(FULL, LOW + .2);
+    if (m > 36 && LOW <= least && is3d) ground(2); // sol un peu moins fin plutôt que des saccades
     if (m < 90 || !is3d) { bad = 0; return; }
     if (++bad < 3 || LOW > least) return; bad = 0;
     const quit = () => { if (map.isMoving()) return setTimeout(quit, 300); if (!is3d) return; // jamais au milieu d'un geste
       set3d(false); toast('La vue 3D rame sur cet appareil. Retour en 2D.'); };
     quit();
   }, 1200);
+}
+/* de près : contours fins des rues et des autoroutes, chargés une fois la carte affichée. De loin, les formes simples restent */
+const NEAR = 7.6;
+async function fine() {
+  try {
+    const r = await fetch('fin.json' + VQ); if (!r.ok) return; const o = await r.json(), k = 32 / o.u;
+    const ring = r => { const c = []; let x = 0, y = 0; for (let i = 0; i < r.length; i += 2) c.push(LL((x += r[i]) * k, (y += r[i + 1]) * k)); c.push(c[0]); return c; };
+    for (const [id, a, c, under] of [['finr', o.r, T().street, 'r1'], ['finj', o.j, T().highway, 'motorway']]) {
+      const F = []; for (const b of a) { F.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: b.map(p => p.map(ring)) } }); }
+      map.addSource('g-' + id, { type: 'geojson', maxzoom: 11, tolerance: .3, data: FC(F) });
+      map.addLayer({ id, type: 'fill', source: 'g-' + id, minzoom: NEAR, paint: { 'fill-color': c } }, under);
+      await new Promise(f => setTimeout(f, 60));
+    }
+    /* les formes simples se retirent quand les fines sont prêtes */
+    const done = () => {
+      if (!map.isSourceLoaded('g-finr') || !map.isSourceLoaded('g-finj')) return map.once('idle', done);
+      for (const id of ['streets', 'xstreets', 'motorway', 'xmotorway']) { const l = map.getLayer(id); map.setLayerZoomRange(id, l.minzoom, NEAR + .3); }
+      for (const id of ['r1', 'r2']) map.setPaintProperty(id, 'line-opacity', ['interpolate', ['linear'], ['zoom'], 8, 1, 8.8, 0]);
+    };
+    map.once('idle', done);
+  } catch (e) {}
 }
 async function initMap(base) {
   const ring = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(LL(r[i] * 2, r[i + 1] * 2)); return o; };
@@ -1298,6 +1324,7 @@ async function initMap(base) {
     ready = true; $('load').hidden = true; paint(); if (R) fitRoute(); else fitAll();
     /* si la 3D a fait planter la page la dernière fois, on repart en 2D */
     let crash = 0; try { crash = localStorage['leonida100.3d']; delete localStorage['leonida100.3d']; } catch (e) {}
+    setTimeout(fine, 300);
     if (conf('3d', 0)) crash ? setConf('3d', 0) : map.once('idle', () => set3d(true, true));
   };
   map.once('load', show); limits(); sharpen(); watch();
@@ -1309,7 +1336,7 @@ if (SOLO && navigator.storage && navigator.storage.persist) navigator.storage.pe
 fresh(); document.addEventListener('visibilitychange', () => { if (!document.hidden) fresh(); }); addEventListener('pageshow', e => { if (e.persisted) fresh(); });
 pos('mid', true);
 (async () => {
-  const sizes = { 'pins.json': 1.1e6, 'base.json': 2.55e6, 'roads.json': .95e6 }, got = {}, tot = 4.6e6;
+  const sizes = { 'pins.json': 1.1e6, 'base.json': 2.84e6, 'roads.json': .95e6 }, got = {}, tot = 4.9e6;
   const prog = () => $('load').querySelector('i').style.width = Math.min(100, Object.values(got).reduce((a, b) => a + b, 0) / tot * 100) + '%';
   const get = async f => {
     const r = await fetch(f + VQ); if (!r.ok) throw new Error(f);
