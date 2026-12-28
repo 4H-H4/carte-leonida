@@ -69,7 +69,18 @@ const PRESET = [
   ['Cascades', ['stunt']],
 ];
 // lieux limités à certains chapitres : [premier, dernier]
-const WINDOW = { 'gang-operation-012': [5, 6], 'gang-operation-013': [5, 6], 'magazine-008': [1, 3], 'mini-golf-001': [1, 5], 'card-delights-002': [1, 2], 'magazine-040': [1, 1], 'magazine-041': [1, 1], 'meditation-002': [1, 1], 'waink-curiosity-039': [2, 6], 'magazine-056': [1, 3], 'magazine-057': [1, 3], 'magazine-058': [1, 1], 'magazine-116': [5, 6], 'easter-egg-199': [9, 9], 'race-009': [2, 6], 'race-010': [2, 6], 'race-011': [2, 6], 'race-012': [2, 6], 'race-013': [2, 6], 'race-014': [2, 6], 'race-015': [2, 6], 'race-018': [2, 6], 'race-019': [2, 6], 'race-020': [2, 6], 'race-021': [2, 6], 'race-022': [2, 6], 'race-023': [2, 6], 'race-025': [2, 6], 'race-039': [3, 6], 'race-040': [3, 6], 'race-041': [3, 6], 'race-042': [3, 6], 'race-043': [3, 6], 'race-044': [3, 6], 'race-045': [3, 6], 'race-046': [3, 6], 'race-047': [3, 6], 'magazine-045': [1, 1], 'card-vice-city-narcos-030': [3, 6], 'card-vice-city-flamingos-033': [3, 6], 'card-backyard-wrestling-025': [3, 6] };
+const WINDOW = { 'gang-operation-012': [5, 6], 'gang-operation-013': [5, 6], 'gang-operation-014': [5, 6], 'magazine-109': [3, 3], 'collectible-card-081': [1, 1], 'collectible-card-023': [3, 6], 'magazine-008': [1, 3], 'mini-golf-001': [1, 5], 'card-delights-002': [1, 2], 'magazine-040': [1, 1], 'magazine-041': [1, 1], 'meditation-002': [1, 1], 'waink-curiosity-039': [2, 6], 'magazine-056': [1, 3], 'magazine-057': [1, 3], 'magazine-058': [1, 1], 'magazine-116': [5, 6], 'easter-egg-199': [9, 9], 'race-009': [2, 6], 'race-010': [2, 6], 'race-011': [2, 6], 'race-012': [2, 6], 'race-013': [2, 6], 'race-014': [2, 6], 'race-015': [2, 6], 'race-018': [2, 6], 'race-019': [2, 6], 'race-020': [2, 6], 'race-021': [2, 6], 'race-022': [2, 6], 'race-023': [2, 6], 'race-025': [2, 6], 'race-039': [3, 6], 'race-040': [3, 6], 'race-041': [3, 6], 'race-042': [3, 6], 'race-043': [3, 6], 'race-044': [3, 6], 'race-045': [3, 6], 'race-046': [3, 6], 'race-047': [3, 6], 'magazine-045': [1, 1], 'card-vice-city-narcos-030': [3, 6], 'card-vice-city-flamingos-033': [3, 6], 'card-backyard-wrestling-025': [3, 6] };
+// lieux qui demandent autre chose que d'y aller : jamais mis dans un trajet, l'explication est dans la fiche
+const COND = {
+  'luxury-watch-046': 'Attends d\'avoir rencontré Gene, l\'homme nu d\'Ocean Beach.',
+  'luxury-watch-043': 'Avec Lucia seulement, et quand le chien est sur la plage. Va voir quand tu passes à côté.',
+  'luxury-watch-050': 'Seulement quand le joueur de VR est chez lui. Tente ta chance quand tu passes à côté.',
+  'card-americas-next-top-hooker-037': 'La maison ne s\'ouvre qu\'après plusieurs visites, d\'après des joueurs.',
+  'card-vice-city-club-de-futbol-023': 'La cabane ne s\'ouvre qu\'après l\'énigme des deux e-mails, expliquée ci-dessous.',
+  'basketball-039': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
+};
+// épaves de Kenton : il en indique deux, puis trois quand tu retournes le voir, puis deux après sa dernière mission
+const WRECKS = [['Nuestra Señora de la Ética Laxa', 'Nuestra Señora de la Noche'], ['Urca de Cinco Torres', 'Nuestra Señora Lujuriosa', 'Urca de Santa Sierra'], ['Bobcat Dive Site', 'Belpoint Strait']];
 // mission qui débloque, quand elle est connue
 const AFTER = { bank: '« Enquête de solvabilité »', payday: '« Enquête de solvabilité »', smash: '« Pause café »' };
 

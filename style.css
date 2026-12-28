@@ -189,3 +189,6 @@ svg.man{width:auto;display:block;overflow:visible}
 #d3Btn{font-weight:700;font-size:16px}#d3Btn[aria-pressed=true]{background:var(--hot);color:var(--onhot)}
 @media(max-width:359px){#pct span{display:none}}
 #nextbar{flex-wrap:wrap}#nextbar .how{flex:1 0 100%;margin:0;font-size:14.5px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+.oldr{margin:14px 0 4px;padding:14px;border-radius:16px;background:var(--soft);border:1px solid var(--hot)}
+.oldr p{margin:4px 0 12px;font-size:14px;color:var(--mute)}

@@ -142,7 +142,7 @@ function compute() {
   trophies();
 }
 /* ---------- trophées : TD = obtenus. Un trophée se coche à la main, ou se déduit de la progression ---------- */
-let TD = {}, TN = 0;
+let TD = {}, TN = 0; const ALL = TROPHY.length + 1;
 /* tn:<trophée> = nombre d'étapes lu sur la console, quand on ne sait pas lesquelles */
 const partsOf = t => Math.max(+val('tn:' + t.k, 0) || 0, Object.keys(t.parts || {}).filter(k => val('tp:' + t.k + ':' + k, 0)).length);
 const medPs = () => (REQP.meditation || []).filter(p => !p.g && !has(p.id));
@@ -155,6 +155,7 @@ const tAuto = t => t.c === 'h' ? +val('ch', 0) >= t.ch : t.k === 'road' ? TOTAL 
 function trophies() {
   TD = {}; TN = 0;
   for (const t of TROPHY) if (val('t:' + t.k, 0) || BY['trophy-' + t.k] && has('trophy-' + t.k) || tAuto(t)) { TD[t.k] = 1; TN++; }
+  if (TN === TROPHY.length) TN = ALL; // le platine tombe seul après les 54 autres
   CNT.trophy = TROPHY.filter(t => t.go && TD[t.k]).length;
 }
 const plat = () => conf('view', 'plat') !== 'all';
@@ -176,6 +177,29 @@ const span = p => {
   const w = WINDOW[p.id] || [1, 6], t = !isRep(p.k) && TR[trophyOf(p)], q = RQ[p.r] || {};
   return [Math.max(w[0], q.ch || 1, t && t.c === 'x' && !p.r.includes('meditation') && p.k !== 'arcade' && t.ch || 1, p.k === 'smash' && p.fl & 2 ? 3 : 1, p.k === 'bank' && p.fl & 1 ? 4 : 1), w[1]];
 };
+/* étape précédente pas encore faite : le lieu n'existe pas encore dans le jeu, donc jamais dans un trajet. Phrase vide si rien */
+const nth = p => +p.id.slice(-3), brets = () => (REQP.bret || []).filter(p => !has(p.id)).sort((a, b) => deckOf(a) - deckOf(b));
+const deckOf = p => ({ 'hunting-091': 13, 'hunting-062': 14, 'hunting-063': 15 })[p.id] || nth(p);
+function waitOf(p, mode) {
+  if (has(p.id)) return '';
+  if (p.id === LAST) { const n = medPs().filter(isDuo).length; return n ? 'Apparaît après les 8 autres lieux, avec Jason et avec Lucia. Encore ' + n + ' à faire.' : ''; }
+  if (p.r === 'bret') { const f = brets()[+val('x:bret', 0) || 0]; return f && f !== p ? 'Bret envoie ses listes une par une. Prochaine à finir : la liste ' + deckOf(f) + '.' : ''; }
+  if (p.r === 'kenton') {
+    const g = WRECKS.findIndex(w => w.includes(p.set)), miss = g > 0 && (REQP.kenton || []).some(q => WRECKS[0].includes(q.set) && !has(q.id) && !setInfo('kenton', q.set).ok);
+    if (g === 2 && !TD.kenton) return 'Kenton indique ce site après sa dernière mission.';
+    return g === 1 && miss && !TD.kenton ? 'Finis d\'abord les deux premières épaves (Ética Laxa et Noche), puis retourne voir Kenton.' : '';
+  }
+  return COND[p.id] && !(p.id === 'basketball-039' && mode === 'air') ? COND[p.id] : '';
+}
+/* drones : la troisième course d'un lieu s'ouvre quand les deux premières sont gagnées. Même endroit : on garde l'arrêt, dans le bon ordre */
+const trio = p => p.k === 'drone' ? [0, 1, 2].map(i => 'drone-race-' + String(Math.ceil(nth(p) / 3) * 3 - 2 + i).padStart(3, '0')) : null;
+function inOrder(ids) {
+  const o = [...ids];
+  for (const f of new Set(ids.filter(i => BY[i].k === 'drone').map(i => trio(BY[i])[0]))) {
+    const g = trio(BY[f]).filter(i => !has(i)), at = o.map((i, n) => g.includes(i) ? n : -1).filter(n => n >= 0); at.forEach((n, j) => { o[n] = g[j]; });
+  }
+  return o;
+}
 /* ce qui bloque un lieu maintenant, en une phrase ; vide si rien */
 function lockOf(p) {
   const ch = +val('ch', 0), [a, b] = span(p);
@@ -184,9 +208,11 @@ function lockOf(p) {
   if (p.k === 'meditation' && !p.g) {
     if (ch === 1 && !medOpen()) return 'Pas encore ouvert. D\'abord la séance avec Lucia chez Jason, le matin après « Terre à terre ».';
     if (medMissed()) return 'Bloqué tant que « Apprendre à méditer ensemble » n\'est pas fait, à l\'est de Port Gellhorn.';
-    if (p.id === LAST) { const n = medLeft() - 1; return n > 0 ? 'Apparaît après les autres lieux, avec Jason et avec Lucia. Encore ' + n + ' à faire.' : ''; }
+    if (waitOf(p)) return waitOf(p);
     return ch ? '' : 'S\'ouvre après la séance avec Lucia chez Jason, au chapitre 1.';
   }
+  if ((!ch || ch >= a) && waitOf(p)) return waitOf(p);
+  if (p.k === 'drone' && trio(p)[2] === p.id && trio(p).some(i => i !== p.id && !has(i))) return 'S\'ouvre quand tu as battu le temps des deux premières courses, au même endroit.';
   return ch < a && a > 1 ? 'Se débloque au chapitre ' + a + (AFTER[p.r] && !(p.fl & 3 && p.r !== 'payday') ? ', après la mission ' + AFTER[p.r] : '') + '.' : b < 6 && ch ? 'À faire avant la fin du chapitre ' + b + '.' : '';
 }
 /* compteur court d'un objectif en plusieurs étapes : [fait, total, titre, précision] ; null si le lieu suffit à lui seul */
@@ -209,7 +235,7 @@ function stepOf(p) {
 const frac = s => nf(Math.min(s[0], s[1])) + '/' + nf(s[1]);
 const isRep = k => KIND[k][2] === 'Repères', reps = () => conf('reps', null) || REPS;
 const onMap = p => isRep(p.k) || !plat() || has(p.id) && !!(p.r || trophyOf(p)) || useful(p);
-const headline = () => plat() ? TN + ' trophée' + (TN > 1 ? 's' : '') + ' sur 54' : pc(TOTAL) + ' %';
+const headline = () => plat() ? TN + ' trophée' + (TN > 1 ? 's' : '') + ' sur ' + ALL : pc(TOTAL) + ' %';
 
 const pc = v => v >= 99.95 && v < 100 ? '99,9' : v.toFixed(v >= 100 ? 0 : 1).replace('.', ',');
 
@@ -230,13 +256,16 @@ function candidates(keys, mode) {
       ps = ps.filter(p => p.id === LEARN ? medMissed() : p.g || medOpen() || medMissed());
       if (out && !ps.some(p => !p.g)) note.add('Méditations en plein air');
     } else if (k !== 'trophy' && ch < 6 && ps.length < had) note.add(q.t + ' (une partie)');
+    /* ce qui attend une étape précédente ne se propose jamais ; les séries sont choisies avant, avec leurs pièces bloquées */
+    if (k === 'meditation' && !medMissed() && ps.some(p => p.id === LAST && waitOf(p))) note.add('l\'ascension, après les 8 autres méditations');
+    if (!q.sets) ps = ps.filter(p => !waitOf(p, mode));
     if (pma) { left = ps.reduce((a, p) => a + unit(p, q), 0); if (!left) continue; }
     if (k === 'range') { ps = ps.filter(p => p.id === 'shooting-range-004' || p.id === 'shooting-range-014'); left = 2; v = .5; }
     if (k === 'game') { if ((REQP.game || []).some(p => has(p.id))) continue; left = 1; v = .25; }
     if (q.sets) {
-      const ok = setsOf(k).filter(s => !s.ok && s.map >= Math.min(s.tot, s.got + 1)).map(s => ({ ...s, miss: s.tot - s.got + Math.max(0, s.tot - s.map) * 40 })).sort((a, b) => a.miss - b.miss).slice(0, left);
+      const ok = setsOf(k).filter(s => !s.ok && s.map >= Math.min(s.tot, s.got + 1) && (k !== 'kenton' || !WRECKS.flat().includes(s.s) || (REQP.kenton || []).some(p => p.set === s.s && !has(p.id) && !waitOf(p)))).map(s => ({ ...s, miss: s.tot - s.got + Math.max(0, s.tot - s.map) * 40 + ps.filter(p => p.set === s.s && COND[p.id]).length * 40 })).sort((a, b) => a.miss - b.miss).slice(0, left);
       const keep = Object.fromEntries(ok.map(s => [s.s, s]));
-      ps = ps.filter(p => keep[p.set]);
+      ps = ps.filter(p => keep[p.set] && !waitOf(p, mode));
       for (const p of ps) { const s = keep[p.set], qq = k + ':' + p.set; Q[qq] = s.tot - s.got; C.push(cand(p, q, qq, q.w / q.n / s.tot, 1)); }
       continue;
     }
@@ -308,13 +337,15 @@ async function makeRoute() {
     if (tok !== routeN) return;
     if (!r.ids.length) toast('Aucun objectif ne tient dans ce temps depuis ce départ. Essaie une durée plus longue.');
     else {
-      R = { ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note, way: main ? r.ids.filter(i => !main.includes(i) && (!first || i !== first.id)) : null };
+      R = { rv: RV, ids: inOrder(r.ids), legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note, way: main ? r.ids.filter(i => !main.includes(i) && (!first || i !== first.id)) : null };
       shown = 60; $('body').scrollTop = 0; saveRoute(); fitRoute(); if (!wide()) pos('mid');
     }
   } catch (e) { toast('Le calcul a échoué. Réessaie avec moins d\'objectifs.'); }
   busyR = false; refresh();
 }
-const saveRoute = () => setVal('route', R ? { ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.way ? { way: R.way } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
+/* version du calcul : un trajet gardé d'avant propose d'être refait. À augmenter quand les règles changent */
+const RV = 2;
+const saveRoute = () => setVal('route', R ? { rv: R.rv || 0, ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.way ? { way: R.way } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
 let routeAt = 0;
 /* tronçons d'un ordre déjà fixé. at = [rang, x, y, nom] : nouveau départ choisi en cours de route, avant l'arrêt de ce rang */
 async function legsOf(ids, mode, start, at) {
@@ -338,7 +369,7 @@ async function reorder(from, back) {
     const o = await solve({ start: F ? [F.x, F.y] : [p.x, p.y], mode: cur.mode, cand: C, quotas: Q, budget: 0, quick: 1 });
     if (F) o.ids.unshift(F.id);
     if (tok !== routeN || R !== cur) return;
-    const ids = [...done, ...o.ids, ...left.filter(i => !o.ids.includes(i)), ...off], at = from ? [done.length, from.x, from.y, from.n] : null, legs = await legsOf(ids, cur.mode, cur.start, at);
+    const ids = [...done, ...inOrder([...o.ids, ...left.filter(i => !o.ids.includes(i))]), ...off], at = from ? [done.length, from.x, from.y, from.n] : null, legs = await legsOf(ids, cur.mode, cur.start, at);
     if (tok !== routeN || R !== cur) return;
     R = { ...cur, ids, legs, at }; lateR = false; saveRoute(); refresh();
     const n = nextI(); if (n >= 0 && map && ready && !wide()) focusLeg(n);
@@ -352,18 +383,30 @@ async function restoreRoute() {
   if (!v || !v.ids || at === routeAt || busyR) return;
   routeAt = at;
   if (R && R.ids.join() === v.ids.join() && R.start.join() === v.start.join()) { R.skip = Object.fromEntries((v.skip || []).map(i => [i, 1])); return refresh(); }
-  const ps = v.ids.map(i => BY[i]).filter(Boolean); if (!ps.length) return;
+  const ps = v.ids.map(i => BY[i]).filter(p => p && !(v.ids.length > 1 && waitOf(p, v.mode))); if (!ps.length) { R = null; return refresh(); }
   const tok = ++routeN;
   try {
-    const ids = ps.map(p => p.id), at = ids.length === v.ids.length && v.at || null, legs = await legsOf(ids, v.mode, v.start, at);
+    const ids = inOrder(ps.map(p => p.id)), at = ids.length === v.ids.length && v.at || null, legs = await legsOf(ids, v.mode, v.start, at);
     if (tok !== routeN) return;
-    R = { ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [], way: v.way, buy: v.buy, fit: v.fit };
+    R = { rv: v.rv, ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [], way: v.way, buy: v.buy, fit: v.fit };
     refresh(); if (mixed()) await reorder();
   } catch (e) {}
+}
+/* l'ascension entre dans le trajet au moment où elle s'ouvre, et en sort si une séance est décochée */
+async function climb(was) {
+  const p = BY[LAST], w = waitOf(p); if (!!w === !!was || has(LAST)) return;
+  const cur = R, tok = routeN;
+  if (w) { if (R && R.ids.includes(LAST) && R.ids.length > 1) { try { const ids = R.ids.filter(x => x !== LAST), legs = await legsOf(ids, R.mode, R.start); if (R === cur && tok === routeN) { R = { ...R, ids, legs, at: null }; saveRoute(); refresh(); } } catch (e) {} } return; }
+  if (R && !R.ids.includes(LAST)) try {
+    const ids = [...R.ids, LAST], legs = await legsOf(ids, R.mode, R.start, R.at); if (R !== cur || tok !== routeN) return;
+    R = { ...R, ids, legs }; saveRoute(); refresh();
+  } catch (e) {}
+  toast('8/8 méditations ! L\'ascension du mont Kalaga est ouverte' + (R && R.ids.includes(LAST) ? ', ajoutée à la fin de ton trajet.' : '.'));
 }
 const doneStop = id => has(id) || R.skip[id];
 const nextI = () => R ? R.ids.findIndex(id => !doneStop(id)) : -1;
 
+const old2 = n => n >= 0 && !R.buy && R.ids.length > 1 && (R.rv || 0) < RV;
 function drawRoute() {
   const el = $('t-route');
   if (!R) {
@@ -395,6 +438,7 @@ ${mode === 'car' && on.has('stunt') && what ? '<p class="mute" style="margin-top
   el.innerHTML = `<h2>${n < 0 ? 'Session terminée' : 'Ton itinéraire'}</h2>
 <div class="sum"><div><b>${R.ids.length - left.length}/${R.ids.length}</b><span>arrêts faits</span></div><div><b>${left.length ? dur(t) : '0 min'}</b><span>restant, estimé</span></div><div><b>${dist(m)}</b><span>${R.mode === 'air' ? 'à vol d\'oiseau' : 'de trajet'}</span></div></div>
 <div class="row"><button class="btn grow" id="redo" type="button">${ico('route')}Repartir d'ici</button><button class="btn grow" id="newr" type="button">Nouveau tracé</button></div>
+${old2(n) ? `<div class="oldr"><b>Un meilleur trajet est possible</b><p>Celui-ci date d'avant les nouveaux calculs : objectifs variés en chemin, moins d'allers-retours, rien de bloqué.</p><button class="btn hot wide" id="fresh" type="button"${busyR ? ' disabled' : ''}>${busyR ? 'Calcul en cours' : 'Le recalculer d\'ici'}</button></div>` : ''}
 ${R.way ? `<p class="mute" style="margin-top:10px">${R.way.length ? `${R.ids.length - R.way.length} pour tes objectifs, ${R.way.length} ramassé${R.way.length > 1 ? 's' : ''} en chemin pour ne pas y revenir.` : 'Rien d\'autre d\'utile au platine près de ce trajet.'}</p>` : ''}
 ${R.note && R.note.length ? `<p class="mute" style="margin-top:10px">Pas encore débloqué à ton chapitre : ${esc(R.note.join(', '))}.</p>` : ''}
 <ol class="stops">${R.ids.slice(0, shown).map((id, i) => { const p = BY[id], l = R.legs[i], k = KIND[p.k]; return `<li class="stop${doneStop(id) ? ' done' : ''}"><button type="button" class="go" data-pin="${id}"><span class="n" style="background:${k[1]}">${i + 1}</span><span><b>${esc(p.n)}</b><small>${R.way && R.way.includes(id) ? 'En chemin · ' : ''}${esc(k[0])} · ${dist(l.m)}, ${dur(l.t)}</small></span></button><button type="button" class="tick" data-tick="${id}" aria-pressed="${has(id)}" aria-label="Marquer comme fait">${ico('check')}</button></li>`; }).join('')}</ol>
@@ -432,8 +476,8 @@ function drawTrack() {
   if (el.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   const done = REQ.filter(q => CNT[q.k] >= q.n).length; let c = '';
   const fold = (c, t, p) => { const L = TROPHY.filter(t => c === 'ok' ? TD[t.k] : !TD[t.k] && wayOf(t) === c); return L.length ? `<details class="tg" id="tg-${c}"${tOpen[c] ? ' open' : ''}><summary><span>${t}</span><em>${L.length}</em></summary>${p ? `<p class="mute">${p}</p>` : ''}${L.map(tRow).join('')}</details>` : ''; };
-  el.innerHTML = `<div class="big100"><b>${TN}</b><span class="mute">${TN < 2 ? 'trophée' : 'trophées'} sur 54 avant le platine</span></div><div class="bar"><i style="width:${TN / 54 * 100}%"></i></div>
-<button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button>` +
+  el.innerHTML = `<div class="big100"><b>${TN}</b><span class="mute">${TN < 2 ? 'trophée' : 'trophées'} sur ${ALL}, platine compris</span></div><div class="bar"><i style="width:${TN / ALL * 100}%"></i></div>
+<button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button><p class="mute" id="plat55" style="margin:0 0 12px">${TN === ALL ? 'Platine « C\'est le prix de Vice City ! » obtenu, bravo !' : 'Le 55e est le platine, « C\'est le prix de Vice City ! ». Il se coche seul après les 54 autres.'}</p>` +
     WAY.map(w => fold(...w)).join('') +
     `<h2 style="margin-top:26px">Liste du 100 %</h2><div class="big100 sm"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
 <p class="mute" style="margin-top:10px">Le platine la demande en entier, avec le trophée « Une longue route ». Total calculé au prorata, le jeu peut arrondir autrement.</p>` +
@@ -619,7 +663,7 @@ async function goTo(id) {
     const r = await solve({ start: [st.x, st.y], mode, cand: [{ id, x: p.x, y: p.y, s: 0, v: 1, q: 'go', w: 1, g: '' }], quotas: { go: 1 }, budget: 0 });
     if (tok === routeN && r.ids.length) {
       if (has(id)) setFound(id, false);
-      R = { ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note: [] };
+      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note: [] };
       saveRoute(); busyR = false; closeCard(); go('route'); if (!wide()) pos('peek'); map.stop(); fitRoute();
       return toast('Trajet depuis ' + st.n, old ? () => { R = old; saveRoute(); refresh(); fitRoute(); } : null);
     }
@@ -636,7 +680,7 @@ async function traceFit() {
     const r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: 0 });
     if (tok === routeN && r.ids.length) {
       for (const id of r.ids) if (has(id)) setFound(id, false);
-      R = { ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note: [], fit: fitId, buy: Object.fromEntries(r.ids.map(i => [i, own[i]])) };
+      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note: [], fit: fitId, buy: Object.fromEntries(r.ids.map(i => [i, own[i]])) };
       shown = 60; saveRoute(); busyR = false; go('route'); fitRoute(); if (!wide()) pos('mid'); return;
     }
     toast('Aucun chemin trouvé vers ces magasins.');
@@ -789,11 +833,11 @@ function cheer() {
   const ts = add.filter(k => k[0] === 't').map(k => TR[k.slice(2)]), t = ts[0], q = !t && RQ[add[0].slice(2)];
   const el = $('toast'), back = el.hidden ? null : undo;
   toast('', back); el.classList.add('win');
-  el.firstElementChild.outerHTML = `<span class="medal" style="background:${t ? GRADE[t.g][1] : 'var(--sea)'}">${ico(t ? 'trophy' : 'check')}</span><span><small>${t ? (TN >= 54 ? 'Platine débloqué, bravo !' : ts.length > 1 ? ts.length + ' trophées obtenus' : `Trophée obtenu, ${TN} sur 54`) : 'Exigence terminée'}</small><b>${esc(t ? ts.map(x => x.n).join(', ') : q.t)}</b></span>`;
+  el.firstElementChild.outerHTML = `<span class="medal" style="background:${t ? GRADE[t.g][1] : 'var(--sea)'}">${ico(t ? 'trophy' : 'check')}</span><span><small>${t ? (TN === ALL ? 'Platine débloqué, bravo !' : ts.length > 1 ? ts.length + ' trophées obtenus' : `Trophée obtenu, ${TN} sur ${ALL}`) : 'Exigence terminée'}</small><b>${esc(t ? ts.map(x => x.n).join(', ') : q.t)}</b></span>`;
 }
 function toggle(id) {
   const on = !has(id), was = nextI(), p = BY[id], off = on && R && was >= 0 && R.ids.includes(id) && (lateR || R.ids[was] !== id), old = R;
-  setFound(id, on); if (!on && isDuo(p)) DUO.forEach(d => setVal(d[0] + id, 0));
+  const shut = waitOf(BY[LAST]); setFound(id, on); if (!on && isDuo(p)) DUO.forEach(d => setVal(d[0] + id, 0));
   if (R && R.buy && R.buy[id]) for (const k of R.buy[id]) setVal(k, on ? 1 : 0);
   if (p.r === 'range' && on) toast('Pense à saisir tes médailles d\'or dans Suivi.', () => { setFound(id, false); refresh(); });
   else toast(on ? 'Fait : ' + p.n + after(p) : 'Remis à faire', () => { setFound(id, !on); refresh(); });
@@ -802,6 +846,7 @@ function toggle(id) {
   const n = nextI(); if (R && on && n >= 0 && n !== was && map && !wide() && !off) focusLeg(n);
   if (off && n >= 0) reorder(null, () => { setFound(id, false); if (old.buy && old.buy[id]) for (const k of old.buy[id]) setVal(k, 0); });
   if (R && on && n < 0 && was >= 0) toast('Session terminée. ' + headline() + '.');
+  if (isDuo(p)) climb(shut);
 }
 /* compteur à jour, juste après avoir coché */
 const after = p => { compute(); const s = stepOf(p); return s ? ' (' + frac(s) + ')' : ''; };
@@ -823,7 +868,7 @@ const peekH = () => 26 + ($('nextbar').hidden ? 0 : $('nextbar').offsetHeight) +
 const H = p => p === 'peek' ? peekH() : Math.round(document.body.clientHeight * (p === 'mid' ? .54 : .9));
 function pos(p, still) {
   P = p; sheet.dataset.pos = p; if (wide()) return; $('toast').classList.toggle('low', p === 'full');
-  sheet.classList.toggle('anim', !still); document.body.style.setProperty('--h', H(p) + 'px');
+  sheet.classList.toggle('anim', !still); document.body.style.setProperty('--h', H(p) + 'px'); if (map && ready && grown) grown();
 }
 const pad = card => wide() ? { left: 440, top: 70, right: 40, bottom: 40 } : { left: 34, right: 34, top: 76, bottom: Math.min(H(P), document.body.clientHeight * .55) + (card && !$('card').hidden ? Math.min($('card').offsetHeight, document.body.clientHeight - H(P) - 200) : 0) + 24 };
 {
@@ -852,14 +897,6 @@ addEventListener('resize', () => pos(P, true));
 
 /* ---------- actions ---------- */
 const setConf = (k, v) => setVal('c:' + k, v);
-/* ajout unique, demandé le 28/12/2026 : les trophées relevés sur la console du premier testeur, à l'ouverture suivante.
-   Seule une progression commencée avant cette date les reçoit ; rien n'est effacé, et un trophée décoché ensuite ne revient pas. À retirer après confirmation. */
-function firstDay() {
-  const a = Date.UTC(2026, 11, 27), b = Date.UTC(2026, 11, 28, 12), old = Object.values(S.m).some(v => v[1] > a && v[1] < b) || Object.values(S.f).some(t => Math.abs(t) > a && Math.abs(t) < b);
-  if (!old || val('add1', 0)) return;
-  setVal('add1', 1);
-  applyCode('LEONIDA ch:6 t:fish1,ch1,ch2,ch3,ch4,final,trust,break,family,dwnfall,hijack,snow,andy,billy,tyrone,hot,whip,catch,tank,sneak,vault,blitz,pest,cocktail,capital,bowling,best,actions,dime,treat,spot n:race=7,stunt=15,waink=2,challenge=19,vehicle=100,bills=250000 p:strangers=4,boxes=7');
-}
 /* nouvelle version en ligne : la page se recharge seule, à l'ouverture et au retour dans l'app.
    L'adresse change (?u=version) pour ne pas relire l'ancienne page en mémoire ; une version n'est tentée qu'une fois toutes les deux minutes. */
 async function fresh() {
@@ -885,7 +922,7 @@ function applyCode(txt) {
     for (const [k, n] of num(P.p)) if (TR[k]) setVal('tn:' + k, Math.max(+n, +val('tn:' + k, 0) || 0));
     compute(); for (const [k, n] of num(P.n)) if (RQ[k] && CNT[k] < +n) setCount(RQ[k], +n);
     WON = null; refresh(); $('body').scrollTop = 0;
-    return toast(TN > was ? (TN - was) + ' trophées ajoutés. Tu en as ' + TN + ' sur 54.' : 'Tout était déjà noté : ' + TN + ' trophées sur 54.');
+    return toast(TN > was ? (TN - was) + ' trophées ajoutés. Tu en as ' + TN + ' sur ' + ALL + '.' : 'Tout était déjà noté : ' + TN + ' trophées sur ' + ALL + '.');
   }
   try {
     const o = JSON.parse(txt); if (!o || typeof o.f !== 'object' || typeof o.m !== 'object') throw 0;
@@ -946,6 +983,7 @@ document.addEventListener('click', async e => {
     case 'go': return makeRoute();
     case 'more': shown += 100; return drawRoute();
     case 'newr': R = null; saveRoute(); refresh(); return $('body').scrollTop = 0;
+    case 'fresh': { let l = null; R.ids.forEach(i => { if (has(i) && (!l || S.f[i] > S.f[l])) l = i; }); if (l) setStart([BY[l].x, BY[l].y, BY[l].n]); return makeRoute(); }
     case 'redo': { let l = null; R.ids.forEach(i => { if (has(i) && (!l || S.f[i] > S.f[l])) l = i; }); if (l) setStart([BY[l].x, BY[l].y, BY[l].n]); if (R.fit && fitOf(R.fit)) { fitId = R.fit; if (!OF) await loadOutfits(); if (OF) return shopping(fitOf(fitId)).some(g => g.pins.length) ? traceFit() : toast('Toutes les pièces sont récupérées.'); } return makeRoute(); }
     case 'fitnew': return newFit({ n: 'Tenue ' + (fits().length + 1), w: 'j', p: {} });
     case 'fitrnd': return randomFit();
@@ -986,7 +1024,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 function refresh() {
   if (!PINS.length) return;
   compute();
-  $('pct').firstElementChild.innerHTML = plat() ? ico('trophy') + TN + '/54' : pc(TOTAL) + ' %'; $('pct').querySelector('i').style.width = (plat() ? TN / 54 * 100 : TOTAL) + '%';
+  $('pct').firstElementChild.innerHTML = plat() ? ico('trophy') + TN + '/' + ALL : pc(TOTAL) + ' %'; $('pct').querySelector('i').style.width = (plat() ? TN / ALL * 100 : TOTAL) + '%';
   drawRoute(); drawNext(); drawTrack(); drawFit(); drawMapTab(); if (sel) drawCard();
   if (P === 'peek') pos('peek', true);
   paint(); cheer();
@@ -1089,49 +1127,93 @@ function flag(id, t) {
   map.addImage(id, x.getImageData(0, 0, w * r, h * r), { pixelRatio: r });
 }
 function paintSel() { paintAcc(); if (ready) src('sel', FC(sel ? [{ type: 'Feature', properties: { m: (isRep(BY[sel].k) ? 'r-' : 'k-') + BY[sel].k, s: R && R.ids.includes(sel) ? 1 : 0 }, geometry: { type: 'Point', coordinates: BY[sel].ll } }] : [])); }
-function fitAll() { map && map.fitBounds([LL(225 * 32, 800 * 32), LL(600 * 32, 235 * 32)], { padding: pad(), duration: calm ? 0 : 600 }); }
+function fitAll() { if (map && is3d) return see3d(); map && map.fitBounds([LL(225 * 32, 800 * 32), LL(600 * 32, 235 * 32)], { padding: pad(), duration: calm ? 0 : 600 }); }
+let grown = null, see3d = null;
+/* l'île reste à l'écran : un geste ne dézoome pas au-delà de l'île entière, et ne pousse pas la carte au large */
+function limits() {
+  const B = [175, 605, 215, 800], far = (t, d) => { const c = Math.cos(t.pitch * Math.PI / 180), D = t.cameraToCenterDistance || 1.5 * t.height; return d < 0 ? [d * D / (D * c + d * Math.sin(t.pitch * Math.PI / 180)), 1 + d * Math.tan(t.pitch * Math.PI / 180) / D] : [d / c, 1]; };
+  /* zoom où l'île entière tient dans la partie visible ; en 3D, elle est aplatie et rétrécie par la distance */
+  const fitZ = () => { const p = pad(), t = map.transform, w = t.width - p.left - p.right, h = t.height - p.top - p.bottom, k = far(t, (p.top - p.bottom) / 2)[1]; return Math.log2(32 * k * Math.min(w / 375, h / (565 * Math.cos(t.pitch * Math.PI / 180)))) - .1; };
+  /* écart au sol, en unités, entre le milieu de l'écran et le milieu de la partie visible */
+  const seen = (t, z) => { const p = pad(), o = t.centerOffset, k = 32 / 2 ** z, a = t.bearing * Math.PI / 180, ox = (p.left - p.right) / 2 - o.x, oy = far(t, (p.top - p.bottom) / 2 - o.y)[0]; return [(ox * Math.cos(a) - oy * Math.sin(a)) * k, (ox * Math.sin(a) + oy * Math.cos(a)) * k]; };
+  see3d = () => { const z = fitZ() + .05, [dx, dy] = seen(map.transform, z); map.easeTo({ zoom: z, center: LL((412 - dx) * 32, (517 - dy) * 32), padding: { left: 0, right: 0, top: 0, bottom: 0 }, duration: calm ? 0 : 600 }); };
+  /* rest = zoom d'avant le geste. On règle transform directement : map.setMinZoom() interromprait le geste */
+  let rest = map.getZoom();
+  map.on('movestart', e => { if (e.originalEvent) map.transform.minZoom = Math.max(2.6, Math.min(fitZ(), rest)); });
+  map.on('moveend', () => { map.transform.minZoom = 2.6; rest = map.getZoom(); });
+  /* panneau ouvert ou replié, ou fin de geste au large : l'île se replace dans la partie visible, et s'agrandit si la place le permet */
+  const settle = grow => {
+    if (map.isMoving() || P === 'full') return; const z = Math.max(map.getZoom(), grow && P === 'peek' ? fitZ() : 0), c = map.transform.getConstrained(map.getCenter(), z).center, a = map.project(c), b = map.project(map.getCenter());
+    if (z > map.getZoom() + .05 || Math.hypot(a.x - b.x, a.y - b.y) > 6) map.easeTo({ zoom: z, center: c, duration: calm ? 0 : 350 });
+  };
+  grown = () => setTimeout(settle, 380, true);
+  map.on('moveend', e => { if (e.originalEvent) setTimeout(settle, 60); });
+  const clamp = (v, a, b, h) => { const m = (a + b) / 2; return Math.max(Math.min(a + h, m - 30), Math.min(Math.max(b - h, m + 30), v)); };
+  Object.getPrototypeOf(map.transform).getConstrained = function (c, z) {
+    z = Math.max(this.minZoom, Math.min(this.maxZoom, +z));
+    /* on borne le point vu au milieu de la partie visible, pas celui du milieu de l'écran, caché par le panneau */
+    const p = pad(), [dx, dy] = seen(this, z), f = Math.max(.35, .95 - .3 * Math.max(0, z - fitZ())), /* serré quand l'île tient à l'écran, large quand on est près */
+      h = f * Math.min(this.width - p.left - p.right, this.height - p.top - p.bottom) / 2 * 32 / 2 ** z / Math.cos(this.pitch * Math.PI / 180);
+    const x = c.lng / 360 * 16384 + 512 + dx, y = 512 - Math.log(Math.tan(Math.PI / 4 + c.lat * Math.PI / 360)) / (2 * Math.PI) * 16384 + dy, X = clamp(x, B[0], B[1], h), Y = clamp(y, B[2], B[3], h);
+    return { center: X === x && Y === y ? c : new maplibregl.LngLat(...LL((X - dx) * 32, (Y - dy) * 32)), zoom: z };
+  };
+}
 function fitRoute() {
   if (!map || !R) return; const b = new maplibregl.LngLatBounds(LL(...R.start.slice(0, 2)), LL(...R.start.slice(0, 2)));
   R.ids.forEach(i => b.extend(BY[i].ll)); map.fitBounds(b, { padding: pad(), maxZoom: 9, duration: calm ? 0 : 700 });
 }
 /* ---------- vue 3D : relief et immeubles. Si l'appareil peine, on baisse la définition, puis on revient en 2D ---------- */
-let is3d = false, watch3 = 0;
-const SHARP = Math.min(2, window.devicePixelRatio || 1);
+let is3d = false;
+/* définition : pleine à l'arrêt. En mouvement, LOW s'ajuste par petits pas à ce que l'appareil tient, sans descendre là où ça se verrait.
+   On passe à côté de map.resize(), qui interromprait le geste en cours : la taille change juste avant le dessin de l'image suivante, donc sans clignoter. */
+const FULL = Math.min(3, window.devicePixelRatio || 1), LOW0 = on => on ? Math.min(FULL, 2.3) : FULL; let LOW = FULL, sharpT = 0, want = 0;
+const sharp = r => { clearTimeout(sharpT); if (Math.abs(map.getPixelRatio() - r) < .01) { want = 0; return; } want = r; map.triggerRepaint(); };
+function sharpen() {
+  const draw = map._render;
+  map._render = function (t) {
+    if (want) { this._overridePixelRatio = want; want = 0; const [w, h] = this._containerDimensions(), k = this._getClampedPixelRatio(w, h); this._resizeCanvas(w, h, k); this.painter.resize(w, h, k); }
+    return draw.call(this, t);
+  };
+  map.on('movestart', () => sharp(LOW));
+  map.on('moveend', () => { clearTimeout(sharpT); sharpT = setTimeout(() => { if (!map.isMoving()) sharp(FULL); }, 160); });
+}
 function set3d(on, quiet) {
   if (!map || !ready || on === is3d) return;
-  is3d = on; setConf('3d', on ? 1 : 0); clearInterval(watch3);
+  is3d = on; setConf('3d', on ? 1 : 0); 
   const b = $('d3Btn'); b.textContent = on ? '2D' : '3D'; b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Revenir en vue 2D' : 'Vue 3D');
   try {
     if (on) {
       try { localStorage['leonida100.3d'] = '1'; } catch (e) {}
-      map.setPixelRatio(Math.min(SHARP, 1.5)); map.setMaxPitch(62); map.setTerrain({ source: 'dem3', exaggeration: 1.15 });
+      LOW = LOW0(true); map.setMaxPitch(62); map.setTerrain({ source: 'dem3', exaggeration: 1.15 });
       map.setLayoutProperty('building', 'visibility', 'none');
       map.addLayer({ id: 'bat3', type: 'fill-extrusion', source: 'g-building', minzoom: 6, filter: ['>', ['get', 'h'], 0], paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'h'], 0, '#a5adc6', 20 * MZ, '#97a1c0', 90 * MZ, '#8792b8', 250 * MZ, '#7682ad'], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 6, 0, 6.8, ['get', 'h']], 'fill-extrusion-opacity': .88, 'fill-extrusion-vertical-gradient': true } }, 'rc');
       map.dragRotate.enable(); map.touchPitch.enable(); map.touchZoomRotate.enableRotation();
       map.easeTo({ pitch: 55, bearing: -12, zoom: Math.max(map.getZoom(), 5.4), duration: calm ? 0 : 900 });
-      watch(); if (!conf('3dn', 0) && !quiet) { setConf('3dn', 1); toast('Deux doigts pour tourner et incliner. Routes, côtes et emprise des bâtiments : tracé du jeu. Relief et hauteurs : estimés.'); }
+      if (!conf('3dn', 0) && !quiet) { setConf('3dn', 1); toast('Deux doigts pour tourner et incliner. Routes, côtes et emprise des bâtiments : tracé du jeu. Relief et hauteurs : estimés.'); }
     } else {
       try { delete localStorage['leonida100.3d']; } catch (e) {}
       if (map.getLayer('bat3')) map.removeLayer('bat3');
       map.setLayoutProperty('building', 'visibility', 'visible'); map.dragRotate.disable(); map.touchPitch.disable(); map.touchZoomRotate.disableRotation();
-      map.setTerrain(null); map.setPixelRatio(SHARP);
+      map.setTerrain(null); LOW = LOW0(false);
       if (calm) map.jumpTo({ pitch: 0, bearing: 0 }); else map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
     }
   } catch (e) { if (on) { set3d(false); toast('La vue 3D ne marche pas sur cet appareil. Retour en 2D.'); } }
 }
-/* mesure la fluidité pendant les mouvements : images de plus de 90 ms en majorité, deux fois de suite */
+/* mesure la fluidité pendant les mouvements et ajuste LOW : moins fin sous 28 images par seconde, plus fin au-dessus de 50.
+   Si la 3D reste sous 11 images par seconde au plus bas, retour en 2D */
 function watch() {
   let T = [], last = 0, bad = 0;
-  const f = () => { const t = performance.now(); if (map.isMoving() && last && t - last < 1500) T.push(t - last); last = map.isMoving() ? t : 0; };
-  map.on('render', f);
-  watch3 = setInterval(() => {
-    if (!is3d) { clearInterval(watch3); return map.off('render', f); }
+  map.on('render', () => { const t = performance.now(); if (map.isMoving() && last && t - last < 1500) T.push(t - last); last = map.isMoving() ? t : 0; });
+  setInterval(() => {
     if (T.length < 12) return;
-    const m = T.sort((a, b) => a - b)[T.length >> 1]; T = [];
-    if (m < 90) { bad = 0; try { delete localStorage['leonida100.3d']; } catch (e) {} return; }
-    if (++bad < 2) return; bad = 0;
-    if (map.getPixelRatio() > 1) return map.setPixelRatio(1);
-    map.off('render', f); set3d(false); toast('La vue 3D rame sur cet appareil. Retour en 2D.');
+    const m = T.sort((a, b) => a - b)[T.length >> 1], least = Math.min(FULL, 1.5); T = [];
+    if (m < 90 && is3d) try { delete localStorage['leonida100.3d']; } catch (e) {}
+    if (m > 36 && LOW > least) LOW = Math.max(least, LOW - .35); else if (m < 20 && LOW < FULL) LOW = Math.min(FULL, LOW + .2);
+    if (m < 90 || !is3d) { bad = 0; return; }
+    if (++bad < 3 || LOW > least) return; bad = 0;
+    const quit = () => { if (map.isMoving()) return setTimeout(quit, 300); if (!is3d) return; // jamais au milieu d'un geste
+      set3d(false); toast('La vue 3D rame sur cet appareil. Retour en 2D.'); };
+    quit();
   }, 1200);
 }
 async function initMap(base) {
@@ -1150,7 +1232,7 @@ async function initMap(base) {
   const st = startPoint();
   map = new maplibregl.Map({
     container: 'map', attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, renderWorldCopies: false, fadeDuration: 0, minZoom: 2.6, maxZoom: 11.4,
-    maxPixelRatio: 2, maxBounds: [LL(-900 * 32, 2300 * 32), LL(1900 * 32, -700 * 32)], center: LL(st.x, st.y), zoom: 5.6,
+    pixelRatio: FULL, center: LL(st.x, st.y), zoom: 5.6,
     style: { version: 8, sources: src0, layers: [...layers(),
       { id: 'rc', type: 'line', source: 'route', filter: ['!=', ['get', 'w'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': W(4, 4, 8, 9, 11, 16), 'line-opacity': ['match', ['get', 's'], 0, .25, .95] } },
       { id: 'rwc', type: 'line', source: 'route', filter: ['==', ['get', 'w'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': W(4, 3, 8, 7, 11, 13), 'line-opacity': ['match', ['get', 's'], 0, .2, .6] } },
@@ -1191,7 +1273,7 @@ async function initMap(base) {
     let crash = 0; try { crash = localStorage['leonida100.3d']; delete localStorage['leonida100.3d']; } catch (e) {}
     if (conf('3d', 0)) crash ? setConf('3d', 0) : map.once('idle', () => set3d(true, true));
   };
-  map.once('load', show);
+  map.once('load', show); limits(); sharpen(); watch();
 }
 
 /* ---------- démarrage ---------- */
@@ -1212,7 +1294,7 @@ pos('mid', true);
   try {
     const [pins, base, roads, code] = await Promise.all([get('pins.json'), get('base.json'), get('roads.json'), fetch('router.js' + VQ).then(r => r.text())]);
     roadsData = roads; index(pins); for (const p of PINS) { p.ll = LL(p.x, p.y); (KC[p.k] = KC[p.k] || []).push(p); }
-    setPlaces(base); initRouter(code); refresh(); firstDay();
+    setPlaces(base); initRouter(code); refresh();
     restoreRoute().then(() => { if (ready && R) fitRoute(); });
     connect();
     try { await initMap(base); } catch (e) { $('load').innerHTML = '<p>La carte ne peut pas s\'afficher sur cet appareil. Le tracé et le suivi marchent quand même.</p>'; map = null; }
