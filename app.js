@@ -1052,6 +1052,7 @@ function layers() {
   line('rail', 'rail', null, t.rail, W(4, .5, 8, 1.4, 11, 4), 5.2);
   /* rues et autoroutes à leur vraie forme ; de loin, un trait les garde visibles */
   const edge = (id, c, w, min) => L.push({ id, type: 'line', source: 'g-' + id.slice(1), minzoom: min, layout: { 'line-join': 'round' }, paint: { 'line-color': c, 'line-width': w } });
+  line('r5', 'road', 5, t.minor, W(6, .35, 8, 1, 11, 5), 6);
   line('r3', 'road', 3, t.minor, W(5.5, .4, 8, 1.6, 11, 9), 5.6);
   fill('streets', t.street, 5.2); edge('xstreets', t.street, W(5, .8, 7.5, .5, 9, 0), 5.2);
   line('r1', 'road', 1, t.main, W(3.6, .4, 6.5, 2, 8, 2.6, 11, 12));
@@ -1224,8 +1225,8 @@ async function initMap(base) {
   src0['g-building'] = { type: 'geojson', maxzoom: 10, tolerance: .3, data: FC(base.building.map(([h, ...p]) => ({ type: 'Feature', properties: { h: h * MZ }, geometry: { type: 'Polygon', coordinates: p.map(r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(LL(r[i], r[i + 1])); return o; }) } }))) };
   for (const k of ['dem', 'dem3']) src0[k] = { type: 'raster-dem', tiles: [new URL('dem/', document.baseURI).href + '{z}/{x}/{y}.png' + VQ], tileSize: 256, encoding: 'mapbox', minzoom: 4, maxzoom: 7, bounds: [...LL(128 * 32, 896 * 32), ...LL(640 * 32, 128 * 32)] };
   src0.rail = { type: 'geojson', data: FC(base.rails.map(r => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring(r) } }))) };
-  const g = [[], [], [], []], n = roadsData.n;
-  for (const [k, a, b, , p] of roadsData.e) { if (k > 3) continue; const c = [LL(n[2 * a], n[2 * a + 1])]; for (let i = 0; i < p.length; i += 2) c.push(LL(p[i], p[i + 1])); c.push(LL(n[2 * b], n[2 * b + 1])); g[k].push(c); }
+  const g = [[], [], [], [], [], []], n = roadsData.n;
+  for (const [k, a, b, , p] of roadsData.e) { if (k === 4) continue; const c = [LL(n[2 * a], n[2 * a + 1])]; for (let i = 0; i < p.length; i += 2) c.push(LL(p[i], p[i + 1])); c.push(LL(n[2 * b], n[2 * b + 1])); g[k].push(c); }
   src0.road = { type: 'geojson', maxzoom: 11, tolerance: .4, data: FC(g.map((c, k) => ({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: c } }))) };
   for (const k of ['pins', 'reps', 'route', 'stops', 'sel', 'acc']) src0[k] = { type: 'geojson', data: FC([]), tolerance: .3 };
   src0.lab = { type: 'geojson', data: FC([]) };

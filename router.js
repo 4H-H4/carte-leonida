@@ -2,8 +2,8 @@
    Unités : 1 = 1 mètre de jeu. roads.json : n = nœuds [x,y,...], e = [type, a, b, longueur, points]. */
 (function (root) {
   'use strict';
-  // vitesses moyennes estimées en m/s : autoroute, axe, rue, piste, traversée
-  const V = [40, 26, 19, 12, 7], FOOT = 6, SWIM = 7, AIR = 55;
+  // vitesses moyennes estimées en m/s : autoroute, axe, rue, piste, traversée, sentier
+  const V = [40, 26, 19, 12, 7, 9], FOOT = 6, SWIM = 7, AIR = 55;
   let G = null;
 
   function load(r) {
