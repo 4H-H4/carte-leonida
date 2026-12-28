@@ -1346,7 +1346,7 @@ function sharpen() {
     return draw.call(this, t);
   };
   map.on('movestart', () => sharp(LOW));
-  map.on('moveend', () => { clearTimeout(sharpT); sharpT = setTimeout(() => { if (!map.isMoving()) sharp(FULL); }, 160); });
+  map.on('moveend', () => { map.triggerRepaint(); clearTimeout(sharpT); sharpT = setTimeout(() => { if (!map.isMoving()) sharp(FULL); }, 160); });
 }
 /* ---------- décor de la 3D : immeubles étagés, ombres au sol, ponts au-dessus de l'eau, brume au loin ---------- */
 let BAT = [];
@@ -1380,7 +1380,7 @@ async function decor3() {
   if (!D3.on || map.getLayer('pont3')) return;
   const ap = (a, b) => ['interpolate', ['linear'], ['zoom'], a, 0, a + .5, b];
   map.addLayer({ id: 'ombre3', type: 'fill', source: 'g-ombre', minzoom: 6.6, paint: { 'fill-color': '#25204a', 'fill-opacity': ap(6.6, .3), 'fill-antialias': false } }, 'rwc');
-  map.addLayer({ id: 'eau3', type: 'fill', source: 'g-eau', minzoom: 7.8, paint: { 'fill-color': ['match', ['get', 'k'], 1, '#4aa6c2', '#2f86a6'], 'fill-opacity': ap(7.8, 1) } }, 'dots');
+  map.addLayer({ id: 'eau3', type: 'fill', source: 'g-eau', minzoom: 7.8, paint: { 'fill-color': ['match', ['get', 'k'], 1, '#4aa6c2', '#2f86a6'], 'fill-opacity': ap(7.8, 1) } }, 'sdot');
   map.addLayer({ id: 'pile3', type: 'fill-extrusion', source: 'g-pile', minzoom: 7.8, paint: { 'fill-extrusion-color': '#b3a994', 'fill-extrusion-height': ['get', 'h'] } }, 'bat3');
   map.addLayer({ id: 'pont3', type: 'fill-extrusion', source: 'g-pont', minzoom: 7.8, paint: { 'fill-extrusion-color': ['match', ['get', 'k'], 1, '#e6d7a9', '#d2cede'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['max', 0, ['-', ['get', 'h'], 2.2 * MZ]], 'fill-extrusion-vertical-gradient': false } }, 'bat3');
   map.addLayer({ id: 'route3', type: 'fill-extrusion', source: 'g-route3', minzoom: 7.8, paint: { 'fill-extrusion-color': ['match', ['get', 's'], 2, '#d81e64', 1, '#7a2f8f', 3, '#8d57a0', '#9a8c9c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-vertical-gradient': false } }, 'bat3');
