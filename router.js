@@ -112,7 +112,7 @@
 
   /* Choisit les arrêts puis leur ordre. P[0] est le départ.
      P[i] = {s: durée sur place, v: gain, q: quota, w: unités, g: groupe} */
-  function plan(P, M, quotas, budget) {
+  function plan(P, M, quotas, budget, quick) {
     const n = P.length, inR = new Uint8Array(n), next = new Int32Array(n).fill(-1);
     const left = { ...quotas }, used = new Set();
     const bc = new Float32Array(n).fill(Infinity), bp = new Int32Array(n).fill(-1);
@@ -247,7 +247,7 @@
     fill();
     for (let r = 0; r < 4; r++) {
       const k = route.length;
-      improve(r ? 500 : 1500);
+      improve(quick ? 350 : r ? 500 : 1500);
       const sw = swap(); if (sw) improve(400);
       if (budget === Infinity) { if (!sw) break; continue; }
       fill();
@@ -297,6 +297,65 @@
     return p;
   }
 
+  /* temps approché entre tous les points, sans passer par les routes : assez bon pour décider quoi faire où */
+  const rough = (P, air) => {
+    const n = P.length, M = new Float32Array(n * n);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) M[i * n + j] = air ? euclid(P[i], P[j]) / AIR + 12 : euclid(P[i], P[j]) * 1.35 / 24 + P[i].a + P[j].a;
+    return M;
+  };
+  /* Séance pensée pour le temps total jusqu'au platine, et pas pour elle seule.
+     1. grand tour de tout ce qui reste à faire (q.cand) : il dit quels lieux garder et ce que chacun coûtera en route si on le laisse ;
+     2. sans q.main, la séance est le début de ce tour : on vide un coin avant d'en partir ;
+        avec q.main (les objectifs choisis), on trace ces objectifs, puis on ajoute les lieux du tour dont le détour coûte moins que d'y revenir. */
+  function tour(q, S, C, air, budget, tick) {
+    const say = f => tick && tick(f);
+    const P = [S, ...C], n = P.length, M = rough(P, air); say(.05);
+    const g = plan(P, M, q.quotas, Infinity); say(.3);
+    /* ordre le plus court d'un ensemble de lieux déjà choisi, avec les vrais temps de route, coupé au temps disponible */
+    const settle = (L, M2, b) => {
+      const Q = {}, X = L.map((p, i) => { if (!i) return p; Q['r' + i] = 1; return { ...p, q: 'r' + i, w: 1, v: 1, g: '' }; });
+      const r = plan(X, M2, Q, Infinity), o = []; let T = 0;
+      for (let i = 1; i < r.length; i++) { T += M2[r[i - 1] * L.length + r[i]] + L[r[i]].s; if (T > b) break; o.push(L[r[i]]); }
+      return o;
+    };
+    const out = L => { say(.95); let prev = S; return { ids: L.map(p => p.id), legs: L.map(p => { const l = leg(prev, p, air); prev = p; return l; }) }; };
+    const start = () => {
+      let t = 0, k = 1;
+      for (; k < g.length && t < budget * 1.05; k++) t += M[g[k - 1] * n + g[k]] + P[g[k]].s;
+      const L = [S, ...g.slice(1, k).map(i => P[i])];
+      return out(settle(L, matrix(L, air, f => say(.3 + f * .5)), budget));
+    };
+    const main = new Set(q.main || []), A = C.filter(c => main.has(c.id));
+    if (!A.length) return start();
+    const share = {}; for (let i = 1; i < g.length; i++) share[P[g[i]].id] = (M[g[i - 1] * n + g[i]] + (i + 1 < g.length ? M[g[i] * n + g[i + 1]] : 0)) / 2;
+    const base = run({ ...q, tour: 0, cand: q.cand.filter(c => main.has(c.id)), budget: budget < Infinity ? budget / 2 : 0 }); say(.5);
+    if (!base.ids.length) return start();
+    const by = {}; C.forEach(c => by[c.id] = c);
+    const B = base.ids.map(i => by[i]), near = [];
+    for (let i = 1; i < g.length; i++) {
+      const c = P[g[i]]; if (main.has(c.id) || c.late) continue;
+      let d = Infinity; for (const l of base.legs) for (let j = 0; j < l.p.length; j += 2) { const x = Math.hypot(l.p[j] - c.x, l.p[j + 1] - c.y); if (x < d) d = x; }
+      if (d < 900) near.push([d, c]);
+    }
+    const L = [S, ...B, ...near.sort((a, b) => a[0] - b[0]).slice(0, 380).map(x => x[1])], N = L.length, M2 = matrix(L, air, f => say(.5 + f * .4)), m = (i, j) => M2[i * N + j];
+    const r = [0, ...B.map((_, i) => i + 1)], inn = new Set(r);
+    let T = 0; for (let i = 1; i < r.length; i++) T += m(r[i - 1], r[i]) + L[r[i]].s;
+    const cap = budget < Infinity ? budget : T * 2;
+    for (;;) {
+      let bs = 0, b = -1, at = 0, bd = 0;
+      for (let c = B.length + 1; c < N; c++) if (!inn.has(c)) for (let i = 0; i < r.length; i++) {
+        const d = m(r[i], c) + (i + 1 < r.length ? m(c, r[i + 1]) - m(r[i], r[i + 1]) : 0);
+        if (T + d + L[c].s > cap) continue;
+        const s = (share[L[c].id] - d) / (Math.max(d, 0) + L[c].s); if (s > bs) { bs = s; b = c; at = i; bd = d; }
+      }
+      if (b < 0) break;
+      r.splice(at + 1, 0, b); inn.add(b); T += bd + L[b].s;
+    }
+    const K = r.length, M3 = new Float32Array(K * K); for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) M3[i * K + j] = m(r[i], r[j]);
+    const o = settle(r.map(i => L[i]), M3, Infinity);
+    return out(o);
+  }
+
   function run(q, tick) {
     const air = q.mode === 'air', S = snap({ x: q.start[0], y: q.start[1], s: 0 }, air);
     let C = q.cand.map(c => snap({ ...c }, air));
@@ -305,6 +364,7 @@
       const P = [S, ...C];
       return { ids: C.map(c => c.id), legs: C.map((c, i) => leg(P[i], c, air)) };
     }
+    if (q.tour) return tour(q, S, C, air, budget, tick);
     const cheap = (list) => {
       const P = [S, ...list], n = P.length, M = new Float32Array(n * n);
       for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) M[i * n + j] = air ? euclid(P[i], P[j]) / AIR + 12 : euclid(P[i], P[j]) * 1.35 / 24 + P[i].a + P[j].a;
@@ -316,7 +376,7 @@
       if (C.length > 420) C = C.map(c => [(euclid(S, c) / (air ? 50 : 18) + c.s + 60) / Math.sqrt(c.v), c]).sort((a, b) => a[0] - b[0]).slice(0, 420).map(x => x[1]);
     } else {
       const [P, M] = cheap(C);
-      const r = plan(P, M, q.quotas, Infinity), inn = new Set(r);
+      const r = plan(P, M, q.quotas, Infinity, q.quick), inn = new Set(r);
       // garde aussi les remplaçants les plus proches du trajet, pour choisir ensuite avec les vrais temps de route
       const alt = []; for (let c = 1; c < P.length; c++) if (!inn.has(c) && !P[c].late) { let d = Infinity; for (const p of r) d = Math.min(d, M[p * P.length + c]); alt.push([d, c]); }
       alt.sort((a, b) => a[0] - b[0]);
@@ -327,7 +387,7 @@
     const P = [S, ...C];
     const M = matrix(P, air, tick && (f => tick(.15 + f * .65)));
     if (tick) tick(.82);
-    const r = plan(P, M, q.quotas, budget).slice(1);
+    const r = plan(P, M, q.quotas, budget, q.quick).slice(1);
     if (tick) tick(.95);
     const legs = []; let prev = S;
     for (const i of r) { legs.push(leg(prev, P[i], air)); prev = P[i]; }

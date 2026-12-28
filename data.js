@@ -61,7 +61,7 @@ const REPS = ['spray', 'ammu', 'mod', 'fence', 'safehouse', 'gym'];
 const STOP = { bridge: 10, knife: 12, stunt: 45, basejump: 90, bookswap: 30 };
 const AIRONLY = { bridge: 1, knife: 1 };
 const PRESET = [
-  ['Le plus rentable', null],
+  ['Tout, sans repasser', null],
   ['Trophées', ['trophy', 'meditation']],
   ['Braquages', ['gang', 'bank', 'payday', 'smash', 'store']],
   ['Objets', ['card', 'waink', 'magazine', 'flamingo', 'playlist', 'style', 'kenton', 'underwater']],

@@ -143,7 +143,8 @@ function compute() {
 }
 /* ---------- trophées : TD = obtenus. Un trophée se coche à la main, ou se déduit de la progression ---------- */
 let TD = {}, TN = 0;
-const partsOf = t => Object.keys(t.parts || {}).filter(k => val('tp:' + t.k + ':' + k, 0)).length;
+/* tn:<trophée> = nombre d'étapes lu sur la console, quand on ne sait pas lesquelles */
+const partsOf = t => Math.max(+val('tn:' + t.k, 0) || 0, Object.keys(t.parts || {}).filter(k => val('tp:' + t.k + ':' + k, 0)).length);
 const medPs = () => (REQP.meditation || []).filter(p => !p.g && !has(p.id));
 const medLeft = () => medPs().length;
 /* lieux en plein air ouverts ? med1 = 'oui' ou 'non' selon ce que le joueur voit dans le jeu, '?' s'il ne sait pas */
@@ -288,6 +289,12 @@ async function makeRoute() {
   if (first && b && !conf('what', null)) { C = C.filter(c => c.q !== 'meditation' || c === first); first = null; }
   if (first) C = C.filter(c => c !== first);
   if (!C.length && !first) return toast(note.length ? 'Rien d\'accessible à ce chapitre pour ce choix.' : 'Plus rien à faire dans ce choix. Bravo !');
+  /* le grand tour voit tout ce qui sert encore au platine ; main = les objectifs choisis, null si aucun choix */
+  const what = conf('what', null), way = !what || conf('way', 1), main = what && way ? C.map(c => c.id) : null, tour = way && (b || main) ? 1 : 0;
+  if (main && C.length) {
+    const o = candidates(routable().map(q => q.k), mode), mine = new Set(main);
+    C = [...C, ...o.C.filter(c => !mine.has(c.id) && c.id !== LEARN && c.id !== LAST)]; Q = { ...o.Q, ...Q };
+  }
   busyR = true; const tok = ++routeN; drawRoute();
   const tick = f => { const e = $('go'); if (e && busyR) e.textContent = 'Calcul en cours, ' + Math.round(f * 100) + ' %'; };
   try {
@@ -295,19 +302,19 @@ async function makeRoute() {
     if (first) {
       const l = (await solve({ start: [st.x, st.y], mode, fixed: 1, cand: [first] })).legs, left = b ? b - l[0].t - first.s : 0;
       Q.meditation -= first.w;
-      r = b && left < 60 || !C.length ? { ids: [], legs: [] } : await solve({ start: [first.x, first.y], mode, cand: C, quotas: Q, budget: left }, tick);
+      r = b && left < 60 || !C.length ? { ids: [], legs: [] } : await solve({ start: [first.x, first.y], mode, cand: C, quotas: Q, budget: left, tour, main }, tick);
       r = { ids: [first.id, ...r.ids], legs: [...l, ...r.legs] };
-    } else r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: b }, tick);
+    } else r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: b, tour, main }, tick);
     if (tok !== routeN) return;
     if (!r.ids.length) toast('Aucun objectif ne tient dans ce temps depuis ce départ. Essaie une durée plus longue.');
     else {
-      R = { ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note };
+      R = { ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note, way: main ? r.ids.filter(i => !main.includes(i) && (!first || i !== first.id)) : null };
       shown = 60; $('body').scrollTop = 0; saveRoute(); fitRoute(); if (!wide()) pos('mid');
     }
   } catch (e) { toast('Le calcul a échoué. Réessaie avec moins d\'objectifs.'); }
   busyR = false; refresh();
 }
-const saveRoute = () => setVal('route', R ? { ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
+const saveRoute = () => setVal('route', R ? { ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.way ? { way: R.way } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
 let routeAt = 0;
 /* tronçons d'un ordre déjà fixé. at = [rang, x, y, nom] : nouveau départ choisi en cours de route, avant l'arrêt de ce rang */
 async function legsOf(ids, mode, start, at) {
@@ -328,7 +335,7 @@ async function reorder(from, back) {
   lateR = true; lastOf(C); { const c = C.find(c => c.late); if (c) c.need = c.need.filter(i => left.includes(i)); if (c && !c.need.length) delete c.late; }
   const f = medMissed() ? C.findIndex(c => c.id === LEARN) : -1, F = f < 0 ? null : C.splice(f, 1)[0];
   try {
-    const o = await solve({ start: F ? [F.x, F.y] : [p.x, p.y], mode: cur.mode, cand: C, quotas: Q, budget: 0 });
+    const o = await solve({ start: F ? [F.x, F.y] : [p.x, p.y], mode: cur.mode, cand: C, quotas: Q, budget: 0, quick: 1 });
     if (F) o.ids.unshift(F.id);
     if (tok !== routeN || R !== cur) return;
     const ids = [...done, ...o.ids, ...left.filter(i => !o.ids.includes(i)), ...off], at = from ? [done.length, from.x, from.y, from.n] : null, legs = await legsOf(ids, cur.mode, cur.start, at);
@@ -350,7 +357,7 @@ async function restoreRoute() {
   try {
     const ids = ps.map(p => p.id), at = ids.length === v.ids.length && v.at || null, legs = await legsOf(ids, v.mode, v.start, at);
     if (tok !== routeN) return;
-    R = { ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [], buy: v.buy, fit: v.fit };
+    R = { ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [], way: v.way, buy: v.buy, fit: v.fit };
     refresh(); if (mixed()) await reorder();
   } catch (e) {}
 }
@@ -378,6 +385,7 @@ ${val('ch', '') ? '' : '<p class="mute" style="margin-top:6px">Pour ne pas t\'en
 <div class="f">Objectifs</div>
 <div class="chips" id="presets">${PRESET.map((p, i) => `<button type="button" data-p="${i}" aria-pressed="${!!isP(p)}">${p[0]}</button>`).join('')}</div>
 <details id="fine"${fineOpen || custom ? ' open' : ''}><summary>Choisir un par un (${on.size})</summary><div class="chips">${list.map(q => { const l = Math.max(0, q.n - CNT[q.k]); return `<button type="button" data-q="${q.k}" aria-pressed="${on.has(q.k)}">${esc(q.t)}${l ? ' · ' + nf(l) : ' ✓'}</button>`; }).join('')}</div></details>
+${what ? `<div class="f">Sur le chemin</div><div class="seg" data-c="way">${[[1, 'Ramasser ce qui est proche'], [0, 'Rien d\'autre']].map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${o[0] === conf('way', 1)}">${o[1]}</button>`).join('')}</div><p class="mute" style="margin-top:6px">${conf('way', 1) ? 'Ajoute les autres lieux du platine quand les faire maintenant coûte moins que d\'y revenir.' : 'Tu devras repasser plus tard aux mêmes endroits pour le reste du platine.'}</p>` : '<p class="mute" style="margin-top:10px">La séance vide un coin de la carte avant d\'en partir, pour ne pas repasser deux fois au même endroit.</p>'}
 ${mode === 'car' && on.has('stunt') && what ? '<p class="mute" style="margin-top:10px">Par la route, les passages sous les ponts et entre les immeubles sont laissés de côté. Choisis l\'hélico pour les faire.</p>' : ''}
 <button id="go" type="button" class="btn hot big"${busyR || !roadsData ? ' disabled' : ''}>${busyR ? 'Calcul en cours' : roadsData ? 'Tracer l\'itinéraire' : 'Chargement'}</button>`;
     return;
@@ -387,8 +395,9 @@ ${mode === 'car' && on.has('stunt') && what ? '<p class="mute" style="margin-top
   el.innerHTML = `<h2>${n < 0 ? 'Session terminée' : 'Ton itinéraire'}</h2>
 <div class="sum"><div><b>${R.ids.length - left.length}/${R.ids.length}</b><span>arrêts faits</span></div><div><b>${left.length ? dur(t) : '0 min'}</b><span>restant, estimé</span></div><div><b>${dist(m)}</b><span>${R.mode === 'air' ? 'à vol d\'oiseau' : 'de trajet'}</span></div></div>
 <div class="row"><button class="btn grow" id="redo" type="button">${ico('route')}Repartir d'ici</button><button class="btn grow" id="newr" type="button">Nouveau tracé</button></div>
+${R.way ? `<p class="mute" style="margin-top:10px">${R.way.length ? `${R.ids.length - R.way.length} pour tes objectifs, ${R.way.length} ramassé${R.way.length > 1 ? 's' : ''} en chemin pour ne pas y revenir.` : 'Rien d\'autre d\'utile au platine près de ce trajet.'}</p>` : ''}
 ${R.note && R.note.length ? `<p class="mute" style="margin-top:10px">Pas encore débloqué à ton chapitre : ${esc(R.note.join(', '))}.</p>` : ''}
-<ol class="stops">${R.ids.slice(0, shown).map((id, i) => { const p = BY[id], l = R.legs[i], k = KIND[p.k]; return `<li class="stop${doneStop(id) ? ' done' : ''}"><button type="button" class="go" data-pin="${id}"><span class="n" style="background:${k[1]}">${i + 1}</span><span><b>${esc(p.n)}</b><small>${esc(k[0])} · ${dist(l.m)}, ${dur(l.t)}</small></span></button><button type="button" class="tick" data-tick="${id}" aria-pressed="${has(id)}" aria-label="Marquer comme fait">${ico('check')}</button></li>`; }).join('')}</ol>
+<ol class="stops">${R.ids.slice(0, shown).map((id, i) => { const p = BY[id], l = R.legs[i], k = KIND[p.k]; return `<li class="stop${doneStop(id) ? ' done' : ''}"><button type="button" class="go" data-pin="${id}"><span class="n" style="background:${k[1]}">${i + 1}</span><span><b>${esc(p.n)}</b><small>${R.way && R.way.includes(id) ? 'En chemin · ' : ''}${esc(k[0])} · ${dist(l.m)}, ${dur(l.t)}</small></span></button><button type="button" class="tick" data-tick="${id}" aria-pressed="${has(id)}" aria-label="Marquer comme fait">${ico('check')}</button></li>`; }).join('')}</ol>
 ${R.ids.length > shown ? `<button class="btn big" id="more" type="button">Afficher la suite (${R.ids.length - shown})</button>` : ''}
 <p class="mute" style="margin-top:14px">Durées estimées avec des vitesses moyennes. Les routes viennent d'un tracé de la carte : fie-toi au jeu pour les sens uniques et les échangeurs.</p>`;
 }
@@ -411,7 +420,7 @@ function drawTrack() {
   const grp = c => TROPHY.filter(t => t.c === c), got = c => grp(c).filter(t => TD[t.k]).length;
   const fold = (c, t, p) => `<details class="tg" id="tg-${c}"${tOpen[c] ? ' open' : ''}><summary><span>${t}</span><em>${got(c)}/${grp(c).length}</em></summary><p class="mute">${p}</p>${grp(c).sort((a, b) => !!TD[a.k] - !!TD[b.k]).map(tRow).join('')}</details>`;
   el.innerHTML = `<div class="big100"><b>${TN}</b><span class="mute">${TN < 2 ? 'trophée' : 'trophées'} sur 54 avant le platine</span></div><div class="bar"><i style="width:${TN / 54 * 100}%"></i></div>
-<button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button>` +
+<button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button><button type="button" class="btn wide" id="code" style="margin:0 0 8px">${ico('copy')}Coller un code</button>` +
     fold('x', 'À faire en plus du 100 %', 'Ces trophées ne viennent pas tout seuls en suivant la liste du 100 %.') + fold('l', 'Avec la liste du 100 %', 'Ils tombent en avançant dans la liste ci-dessous.') + fold('h', 'Avec l\'histoire', 'Impossible de les manquer.') +
     `<h2 style="margin-top:26px">Liste du 100 %</h2><div class="big100 sm"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
 <p class="mute" style="margin-top:10px">Le platine la demande en entier, avec le trophée « Une longue route ». Total calculé au prorata, le jeu peut arrondir autrement.</p>` +
@@ -826,6 +835,29 @@ addEventListener('resize', () => pos(P, true));
 
 /* ---------- actions ---------- */
 const setConf = (k, v) => setVal('c:' + k, v);
+/* ajoute à la progression sans jamais rien effacer. Deux formes : la sauvegarde complète, ou le code court
+   « LEONIDA ch:6 t:<trophées> n:<compteur>=<nombre> p:<trophée>=<étapes> » relevé sur la console */
+function applyCode(txt) {
+  const bad = () => toast('Ce code n\'est pas valide. Copie-le en entier.'); txt = String(txt).trim();
+  const m = txt.match(/LEONIDA\s+([\s\S]+)/);
+  if (m) {
+    const was = TN, P = {}; for (const w of m[1].trim().split(/\s+/)) { const i = w.indexOf(':'); if (i > 0) P[w.slice(0, i)] = w.slice(i + 1).split(','); }
+    const ts = (P.t || []).filter(k => TR[k]), num = a => (a || []).map(x => x.split('=')).filter(x => +x[1] > 0);
+    if (!ts.length && !P.n && !P.p) return bad();
+    if (P.ch && +P.ch[0] > +val('ch', 0)) setVal('ch', P.ch[0]);
+    for (const k of ts) setVal('t:' + k, 1);
+    for (const [k, n] of num(P.p)) if (TR[k]) setVal('tn:' + k, Math.max(+n, +val('tn:' + k, 0) || 0));
+    compute(); for (const [k, n] of num(P.n)) if (RQ[k] && CNT[k] < +n) setCount(RQ[k], +n);
+    WON = null; refresh(); $('body').scrollTop = 0;
+    return toast(TN > was ? (TN - was) + ' trophées ajoutés. Tu en as ' + TN + ' sur 54.' : 'Tout était déjà noté : ' + TN + ' trophées sur 54.');
+  }
+  try {
+    const o = JSON.parse(txt); if (!o || typeof o.f !== 'object' || typeof o.m !== 'object') throw 0;
+    for (const k in o.f) if (typeof o.f[k] === 'number' && o.f[k] > 0 && BY[k]) setFound(k, true);
+    for (const k in o.m) if (Array.isArray(o.m[k]) && k !== 'route') setVal(k, o.m[k][0]);
+    refresh(); return toast('Progression restaurée.');
+  } catch (x) { return bad(); }
+}
 function setStart(v) { setConf('start', v); picking = false; $('banner').hidden = true; }
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
@@ -858,7 +890,7 @@ document.addEventListener('click', async e => {
   if (d.skip) { R.skip[d.skip] = 1; saveRoute(); refresh(); return nextI() < 0 ? undefined : reorder(null, () => { delete R.skip[d.skip]; }); }
   if (d.from && R && nextI() >= 0) { closeCard(); return reorder(BY[d.from], () => {}); }
   if (d.from) { const p = BY[d.from]; setStart([p.x, p.y, p.n]); R = null; saveRoute(); closeCard(); go('route'); pos('mid'); return toast('Départ : ' + p.n); }
-  if (d.c || b.parentElement.dataset.c) { const c = b.parentElement.dataset.c; setConf(c, c === 'time' ? +d.v : d.v); return drawRoute(); }
+  if (d.c || b.parentElement.dataset.c) { const c = b.parentElement.dataset.c; setConf(c, c === 'time' || c === 'way' ? +d.v : d.v); return drawRoute(); }
   if (d.p) { setConf('what', PRESET[d.p][1]); fineOpen = false; return drawRoute(); }
   if (d.q) { const s = new Set(picked()); s.has(d.q) ? s.delete(d.q) : s.add(d.q); if (!s.size) return toast('Garde au moins un objectif.'); fineOpen = true; setConf('what', [...s]); return drawRoute(); }
   if (d.req) { openReq = openReq === d.req ? '' : d.req; return drawTrack(); }
@@ -896,12 +928,9 @@ document.addEventListener('click', async e => {
     case 'onreset': setConf(onKey(), null); setConf('reps', null); return refresh();
     case 'onlyr': setConf('only', conf('only', 1) ? 0 : 1); return refresh();
     case 'bkc': { const t = JSON.stringify(S); $('bkt').value = t; const no = () => { $('bkt').select(); toast('Code affiché : copie-le à la main.'); }; return navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('Sauvegarde copiée.'), no) : no(); }
-    case 'bkr': try {
-      const o = JSON.parse($('bkt').value); if (!o || typeof o.f !== 'object' || typeof o.m !== 'object') throw 0;
-      for (const k in o.f) if (typeof o.f[k] === 'number' && o.f[k] > 0 && BY[k]) setFound(k, true);
-      for (const k in o.m) if (Array.isArray(o.m[k]) && k !== 'route') setVal(k, o.m[k][0]);
-      b.focus(); refresh(); return toast('Progression restaurée.');
-    } catch (x) { return toast('Ce code n\'est pas valide. Colle le code entier.'); }
+    case 'bkr': b.focus(); return applyCode($('bkt').value);
+    /* un seul geste : l'iPhone affiche « Coller », le code s'ajoute ; sinon on ouvre la zone de texte */
+    case 'code': { let t = ''; try { t = await navigator.clipboard.readText(); } catch (x) {} if (t.trim()) return applyCode(t); $('bk').open = true; $('bk').scrollIntoView({ block: 'center' }); $('bkt').focus({ preventScroll: true }); return toast('Colle le code ici, puis touche Restaurer.'); }
   }
 });
 document.addEventListener('change', e => {
