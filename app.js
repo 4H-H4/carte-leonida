@@ -87,7 +87,7 @@ const SOLO = !!document.querySelector('link[rel=manifest]');
 const inApp = navigator.standalone === true || matchMedia('(display-mode:standalone)').matches;
 const iosTab = SOLO && !inApp && /iPhone|iPad/.test(navigator.userAgent);
 const addTip = () => iosTab && !Object.keys(S.f).length && !conf('tip', 0) ? `<div class="tip"><p><b>Avant de cocher quoi que ce soit</b>, ajoute la carte à ton écran d'accueil : bouton Partager de Safari, puis « Sur l'écran d'accueil ». Ouvre-la ensuite toujours par cette icône, car c'est là que ta progression sera gardée.</p><button type="button" class="btn wide" id="tipx">Rester dans Safari</button></div>` : '';
-const showSync = () => { const e = $('sync'); if (e) e.textContent = sync === 'ok' ? 'Enregistré et synchronisé entre tes appareils.' : sync === 'wait' ? 'Enregistré ici. Synchronisation en attente.' : SOLO ? 'Enregistré sur cet appareil seulement. Copie un code de sauvegarde de temps en temps, dans Notes par exemple.' : 'Enregistré dans ce navigateur.'; };
+const showSync = () => { const e = $('sync'); if (e) e.textContent = sync === 'ok' ? 'Enregistré et synchronisé entre tes appareils.' : sync === 'wait' ? 'Enregistré ici. Synchronisation en attente.' : SOLO ? 'Enregistré sur cet appareil seulement. Copie ta progression de temps en temps, dans Notes par exemple.' : 'Enregistré dans ce navigateur.'; };
 
 /* ---------- lieux et progression ---------- */
 let PINS = [], BY = {}, REQP = {}, SETP = {};
@@ -433,7 +433,7 @@ function drawTrack() {
   const done = REQ.filter(q => CNT[q.k] >= q.n).length; let c = '';
   const fold = (c, t, p) => { const L = TROPHY.filter(t => c === 'ok' ? TD[t.k] : !TD[t.k] && wayOf(t) === c); return L.length ? `<details class="tg" id="tg-${c}"${tOpen[c] ? ' open' : ''}><summary><span>${t}</span><em>${L.length}</em></summary>${p ? `<p class="mute">${p}</p>` : ''}${L.map(tRow).join('')}</details>` : ''; };
   el.innerHTML = `<div class="big100"><b>${TN}</b><span class="mute">${TN < 2 ? 'trophée' : 'trophées'} sur 54 avant le platine</span></div><div class="bar"><i style="width:${TN / 54 * 100}%"></i></div>
-<button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button><button type="button" class="btn wide" id="code" style="margin:0 0 8px">${ico('copy')}Coller un code</button>` +
+<button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button>` +
     WAY.map(w => fold(...w)).join('') +
     `<h2 style="margin-top:26px">Liste du 100 %</h2><div class="big100 sm"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
 <p class="mute" style="margin-top:10px">Le platine la demande en entier, avec le trophée « Une longue route ». Total calculé au prorata, le jeu peut arrondir autrement.</p>` +
@@ -441,7 +441,7 @@ function drawTrack() {
       const n = CNT[q.k], ok = n >= q.n, h = q.c !== c ? `<h3>${c = q.c}</h3>` : '', u = q.money ? ' $' : q.story ? ' %' : '';
       return `${h}<div class="req${ok ? ' ok' : ''}"><button type="button" data-req="${q.k}" aria-expanded="${openReq === q.k}"><span><b>${esc(q.t)}</b><small>vaut ${q.w} %</small></span><span class="c">${nf(n)}${u} / ${nf(q.n)}${u}</span><span class="bar"><i style="width:${Math.min(100, n / q.n * 100)}%"></i></span></button>${openReq === q.k ? more(q) : ''}</div>`;
     }).join('') + `<h3>Sauvegarde</h3><p class="mute" id="sync"></p>
-<details id="bk"><summary>Copier ou restaurer ma progression</summary><textarea id="bkt" aria-label="Code de sauvegarde" placeholder="Colle ici un code de sauvegarde"></textarea><div class="row" style="margin-top:8px"><button class="btn grow" type="button" id="bkc">${ico('copy')}Copier</button><button class="btn grow" type="button" id="bkr">Restaurer</button></div></details>
+<details id="bk"><summary>Copier ou restaurer ma progression</summary><textarea id="bkt" aria-label="Sauvegarde" placeholder="Colle ici ta sauvegarde"></textarea><div class="row" style="margin-top:8px"><button class="btn grow" type="button" id="bkc">${ico('copy')}Copier</button><button class="btn grow" type="button" id="bkr">Restaurer</button></div></details>
 <p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Trophées recoupés entre PowerPyx et ProgressBar, au 27 décembre 2026. Icônes Lucide, carte MapLibre.</p>`;
   showSync();
 }
@@ -855,15 +855,26 @@ const setConf = (k, v) => setVal('c:' + k, v);
 /* ajout unique, demandé le 28/12/2026 : les trophées relevés sur la console du premier testeur, à l'ouverture suivante.
    Seule une progression commencée avant cette date les reçoit ; rien n'est effacé, et un trophée décoché ensuite ne revient pas. À retirer après confirmation. */
 function firstDay() {
-  const a = Date.UTC(2026, 11, 27), b = Date.UTC(2026, 11, 28, 0, 55), old = Object.values(S.m).some(v => v[1] > a && v[1] < b) || Object.values(S.f).some(t => Math.abs(t) > a && Math.abs(t) < b);
+  const a = Date.UTC(2026, 11, 27), b = Date.UTC(2026, 11, 28, 12), old = Object.values(S.m).some(v => v[1] > a && v[1] < b) || Object.values(S.f).some(t => Math.abs(t) > a && Math.abs(t) < b);
   if (!old || val('add1', 0)) return;
   setVal('add1', 1);
   applyCode('LEONIDA ch:6 t:fish1,ch1,ch2,ch3,ch4,final,trust,break,family,dwnfall,hijack,snow,andy,billy,tyrone,hot,whip,catch,tank,sneak,vault,blitz,pest,cocktail,capital,bowling,best,actions,dime,treat,spot n:race=7,stunt=15,waink=2,challenge=19,vehicle=100,bills=250000 p:strangers=4,boxes=7');
 }
+/* nouvelle version en ligne : la page se recharge seule, à l'ouverture et au retour dans l'app.
+   L'adresse change (?u=version) pour ne pas relire l'ancienne page en mémoire ; une version n'est tentée qu'une fois toutes les deux minutes. */
+async function fresh() {
+  if (!VQ) return;
+  try {
+    const r = await fetch('version.json?' + now(), { cache: 'no-store' }); if (!r.ok) return;
+    const v = (await r.json()).v, [o, t] = (sessionStorage.getItem('maj') || '').split(' ');
+    if (!v || '?v=' + v === VQ || o === v && now() - t < 12e4) return;
+    sessionStorage.setItem('maj', v + ' ' + now()); localSave(); location.replace(location.pathname + '?u=' + v);
+  } catch (e) {}
+}
 /* ajoute à la progression sans jamais rien effacer. Deux formes : la sauvegarde complète, ou le code court
    « LEONIDA ch:6 t:<trophées> n:<compteur>=<nombre> p:<trophée>=<étapes> » relevé sur la console */
 function applyCode(txt) {
-  const bad = () => toast('Ce code n\'est pas valide. Copie-le en entier.'); txt = String(txt).trim();
+  const bad = () => toast('Cette sauvegarde n\'est pas valide. Copie-la en entier.'); txt = String(txt).trim();
   const m = txt.match(/LEONIDA\s+([\s\S]+)/);
   if (m) {
     const was = TN, P = {}; for (const w of m[1].trim().split(/\s+/)) { const i = w.indexOf(':'); if (i > 0) P[w.slice(0, i)] = w.slice(i + 1).split(','); }
@@ -954,8 +965,6 @@ document.addEventListener('click', async e => {
     case 'onlyr': setConf('only', conf('only', 1) ? 0 : 1); return refresh();
     case 'bkc': { const t = JSON.stringify(S); $('bkt').value = t; const no = () => { $('bkt').select(); toast('Code affiché : copie-le à la main.'); }; return navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('Sauvegarde copiée.'), no) : no(); }
     case 'bkr': b.focus(); return applyCode($('bkt').value);
-    /* un seul geste : l'iPhone affiche « Coller », le code s'ajoute ; sinon on ouvre la zone de texte */
-    case 'code': { let t = ''; try { t = await navigator.clipboard.readText(); } catch (x) {} if (t.trim()) return applyCode(t); $('bk').open = true; $('bk').scrollIntoView({ block: 'center' }); $('bkt').focus({ preventScroll: true }); return toast('Colle le code ici, puis touche Restaurer.'); }
   }
 });
 document.addEventListener('change', e => {
@@ -1188,6 +1197,7 @@ async function initMap(base) {
 /* ---------- démarrage ---------- */
 $('findBtn').innerHTML = ico('search'); $('fitBtn').innerHTML = ico('locate');
 if (SOLO && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+fresh(); document.addEventListener('visibilitychange', () => { if (!document.hidden) fresh(); }); addEventListener('pageshow', e => { if (e.persisted) fresh(); });
 pos('mid', true);
 (async () => {
   const sizes = { 'pins.json': 1.1e6, 'base.json': 2.55e6, 'roads.json': .95e6 }, got = {}, tot = 4.6e6;
