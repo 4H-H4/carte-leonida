@@ -267,6 +267,55 @@
     return route;
   }
 
+  /* Part d'un tour déjà bon et améliore en même temps le choix des lieux et leur ordre : on retire quelques morceaux voisins,
+     on les remet au meilleur endroit (ou d'autres lieux qui remplissent le même objectif), et on garde si le tour y gagne.
+     Au début, une petite perte est acceptée pour sortir d'une impasse, puis de moins en moins. */
+  function refine(P, M, quotas, route, ms) {  const n=P.length,lt=P.findIndex(p=>p.late),m=(i,j)=>M[i*n+j];let seed=7;const rnd=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;
+  const K=24,near=new Int16Array(n*K).fill(-1);
+  {const ix=[...Array(n).keys()];for(let i=0;i<n;i++){const row=ix.filter(j=>j!==i&&j!==lt);row.sort((a,b)=>m(i,a)-m(i,b));for(let k=0;k<K&&k<row.length;k++)near[i*K+k]=row[k]}}
+  const nx=new Int32Array(n).fill(-1),pv=new Int32Array(n).fill(-1),inR=new Uint8Array(n);
+  const left={...quotas},used=new Map();
+  const take=c=>{const p=P[c];inR[c]=1;left[p.q]-=p.w;if(p.g)used.set(p.g,c)},drop=c=>{const p=P[c];inR[c]=0;left[p.q]+=p.w;if(p.g)used.delete(p.g)};
+  const last = route.includes(lt); route=route.filter(i=>i!==lt);inR[0]=1;for(let i=1;i<route.length;i++){nx[route[i-1]]=route[i];pv[route[i]]=route[i-1];take(route[i])}
+  const byQ={};for(let c=1;c<n;c++)if(c!==lt)(byQ[P[c].q]=byQ[P[c].q]||[]).push(c);
+  const e=(a,b)=>a<0||b<0?0:m(a,b);
+  const cut=c=>{const a=pv[c],b=nx[c];nx[a]=b;if(b>=0)pv[b]=a;nx[c]=pv[c]=-1;return e(a,c)+e(c,b)-e(a,b)+P[c].s};
+  const put=(c,a)=>{const b=nx[a];nx[a]=c;pv[c]=a;nx[c]=b;if(b>=0)pv[b]=c};
+  let bc=0,bp=-1;const best=c=>{bc=1e9;bp=-1;for(let k=0;k<K;k++){const j=near[c*K+k];if(j<0)break;if(!inR[j]||rnd()<.01)continue;
+    let b=nx[j],d=m(j,c)+e(c,b)-e(j,b);if(d<bc){bc=d;bp=j}if(j){const a=pv[j];d=m(a,c)+m(c,j)-m(a,j);if(d<bc){bc=d;bp=a}}}};
+  const total=()=>{let t=0;for(let i=0;nx[i]>=0;i=nx[i])t+=m(i,nx[i])+P[nx[i]].s;return t};
+  let cur=total(),top=cur,topR=null,it=0;const save=()=>{const r=[0];for(let i=nx[0];i>=0;i=nx[i])r.push(i);return r};topR=save();
+  const t0=Date.now();let T=60,now=0;
+  for(;;){ if(!(it&63)){now=(Date.now()-t0)/ms;if(now>=1)break;T=60*Math.pow(.01,now)} it++;
+    const lg=[];let c0;do c0=1+rnd()*(n-1)|0;while(!inR[c0]);
+    // retire des morceaux de trajet autour de c0
+    let d=0;const rem=[],strings=1+rnd()*3|0;let k=-1;
+    for(let s=0;s<strings;s++){let c=c0;if(s){let g=0;do{k+=1+rnd()*4|0;c=near[c0*K+Math.min(k,K-1)];}while(++g<8&&(c<=0||!inR[c]));if(c<=0||!inR[c])continue}
+      const L=1+rnd()*8|0;let b=rnd()*L|0;while(b--&&pv[c]>0)c=pv[c];
+      for(let i=0;i<L&&c>0;i++){const z=nx[c],a=pv[c];lg.push([c,a]);d-=cut(c);drop(c);rem.push(c);c=z}}
+    const need={};for(const c of rem)need[P[c].q]=1;
+    // candidats : les retirés, et les lieux voisins qui remplissent les mêmes objectifs
+    const cd=new Set(rem);for(const c of rem)for(let i=0;i<K;i++){const j=near[c*K+i];if(j>0&&!inR[j]&&need[P[j].q])cd.add(j)}
+    if(rnd()<.3)for(const q in need){const l=byQ[q];for(let i=0;i<6;i++){const j=l[rnd()*l.length|0];if(!inR[j])cd.add(j)}}
+    const L=[...cd],C=new Float64Array(L.length),W=new Int32Array(L.length);const ev=i=>{best(L[i]);C[i]=bp<0?1e9:bc;W[i]=bp};for(let i=0;i<L.length;i++)ev(i);
+    const ins=[];
+    for(;;){let b=-1,bs=1e8;for(let i=0;i<L.length;i++){const c=L[i],p=P[c];if(c<0||C[i]>1e8||left[p.q]<=0||p.g&&used.has(p.g))continue;const s=(C[i]+p.s)/p.v*(1+.12*rnd());if(s<bs){bs=s;b=i}}
+      if(b<0)break;const c=L[b],a=W[b];if(!inR[a]){ev(b);continue}const z=nx[a];
+      d+=m(a,c)+e(c,z)-e(a,z)+P[c].s;put(c,a);take(c);ins.push(c);L[b]=-1;
+      for(let i=0;i<L.length;i++)if(L[i]>=0){if(W[i]===a){ev(i);continue}const x=L[i];let t=m(a,x)+m(x,c)-m(a,c);if(t<C[i]){C[i]=t;W[i]=a}t=m(c,x)+e(x,z)-e(c,z);if(t<C[i]){C[i]=t;W[i]=c}}
+      if(d>T*8)break}
+    let ok=true;for(const q in need)if(left[q]>0&&byQ[q].some(c=>!inR[c]&&!(P[c].g&&used.has(P[c].g))))ok=false;
+    if(ok&&d<-T*Math.log(rnd()+1e-12)){cur+=d;if(cur<top-.01){top=cur;topR=save()}}
+    else{for(let i=ins.length-1;i>=0;i--){cut(ins[i]);drop(ins[i])}for(let i=lg.length-1;i>=0;i--){put(lg[i][0],lg[i][1]);take(lg[i][0])}}
+  }
+    if (lt > 0 && last) {
+      const pre = P[lt].need.map(id => P.findIndex(p => p.id === id)); let b = -1, bd = Infinity;
+      for (let i = Math.max(...pre.map(x => topR.indexOf(x))); i >= 0 && i < topR.length; i++) { const d = m(topR[i], lt) + (i + 1 < topR.length ? m(lt, topR[i + 1]) - m(topR[i], topR[i + 1]) : 0); if (d < bd) { bd = d; b = i; } }
+      if (b >= 0) topR.splice(b + 1, 0, lt);
+    }
+    return topR;
+  }
+
   /* A.acc = [x, y de l'endroit où se garer, puis points du chemin à pied]. Un tronçon rend aussi u et v : nombre de points hors route au début et à la fin */
   const hop = (P, back) => { const q = P.acc ? [...P.acc, P.x, P.y] : [P.x, P.y]; if (!back) return q; const r = []; for (let i = q.length - 2; i >= 0; i -= 2) r.push(q[i], q[i + 1]); return r; };
   function leg(A, B, air) {
@@ -297,20 +346,24 @@
     return p;
   }
 
-  /* temps approché entre tous les points, sans passer par les routes : assez bon pour décider quoi faire où */
-  const rough = (P, air) => {
-    const n = P.length, M = new Float32Array(n * n);
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) M[i * n + j] = air ? euclid(P[i], P[j]) / AIR + 12 : euclid(P[i], P[j]) * 1.35 / 24 + P[i].a + P[j].a;
+  /* vrais temps de route entre tous les lieux ; gardés tant que la liste des lieux ne change pas, seul le départ est refait */
+  let KEEP = null;
+  function real(P, air, tick) {
+    const n = P.length, key = (air ? 'a' : 'c') + P.slice(1).map(p => p.id).join();
+    if (!KEEP || KEEP.key !== key) return (KEEP = { key, M: matrix(P, air, tick) }).M;
+    const M = KEEP.M, d = air ? null : dijkstra(P[0].n, new Set(P.map(p => p.n)));
+    for (let j = 1; j < n; j++) M[j] = M[j * n] = air ? euclid(P[0], P[j]) / AIR + 12 : Math.min(walk(P[0], P[j], d[P[j].n]), d[P[j].n] + P[0].a + P[j].a);
     return M;
-  };
+  }
   /* Séance pensée pour le temps total jusqu'au platine, et pas pour elle seule.
      1. grand tour de tout ce qui reste à faire (q.cand) : il dit quels lieux garder et ce que chacun coûtera en route si on le laisse ;
      2. sans q.main, la séance est le début de ce tour : on vide un coin avant d'en partir ;
         avec q.main (les objectifs choisis), on trace ces objectifs, puis on ajoute les lieux du tour dont le détour coûte moins que d'y revenir. */
   function tour(q, S, C, air, budget, tick) {
     const say = f => tick && tick(f);
-    const P = [S, ...C], n = P.length, M = rough(P, air); say(.05);
-    const g = plan(P, M, q.quotas, Infinity); say(.3);
+    const P = [S, ...C], n = P.length, M = real(P, air, f => say(f * .35)); say(.35);
+    const g = refine(P, M, q.quotas, plan(P, M, q.quotas, Infinity, 1), 2000), at = {}; P.forEach((p, i) => at[i ? p.id : ''] = i); say(.6);
+    const sub = L => { const k = L.length, X = new Float32Array(k * k), ix = L.map((p, i) => at[i ? p.id : '']); for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) X[i * k + j] = M[ix[i] * n + ix[j]]; return X; };
     /* ordre le plus court d'un ensemble de lieux déjà choisi, avec les vrais temps de route, coupé au temps disponible */
     const settle = (L, M2, b) => {
       const Q = {}, X = L.map((p, i) => { if (!i) return p; Q['r' + i] = 1; return { ...p, q: 'r' + i, w: 1, v: 1, g: '' }; });
@@ -323,12 +376,12 @@
       let t = 0, k = 1;
       for (; k < g.length && t < budget * 1.05; k++) t += M[g[k - 1] * n + g[k]] + P[g[k]].s;
       const L = [S, ...g.slice(1, k).map(i => P[i])];
-      return out(settle(L, matrix(L, air, f => say(.3 + f * .5)), budget));
+      return out(settle(L, sub(L), budget));
     };
     const main = new Set(q.main || []), A = C.filter(c => main.has(c.id));
     if (!A.length) return start();
     const share = {}; for (let i = 1; i < g.length; i++) share[P[g[i]].id] = (M[g[i - 1] * n + g[i]] + (i + 1 < g.length ? M[g[i] * n + g[i + 1]] : 0)) / 2;
-    const base = run({ ...q, tour: 0, cand: q.cand.filter(c => main.has(c.id)), budget: budget < Infinity ? budget / 2 : 0 }); say(.5);
+    const base = run({ ...q, tour: 0, cand: q.cand.filter(c => main.has(c.id)), budget: budget < Infinity ? budget / 2 : 0 }); say(.75);
     if (!base.ids.length) return start();
     const by = {}; C.forEach(c => by[c.id] = c);
     const B = base.ids.map(i => by[i]), near = [];
@@ -337,7 +390,7 @@
       let d = Infinity; for (const l of base.legs) for (let j = 0; j < l.p.length; j += 2) { const x = Math.hypot(l.p[j] - c.x, l.p[j + 1] - c.y); if (x < d) d = x; }
       if (d < 900) near.push([d, c]);
     }
-    const L = [S, ...B, ...near.sort((a, b) => a[0] - b[0]).slice(0, 380).map(x => x[1])], N = L.length, M2 = matrix(L, air, f => say(.5 + f * .4)), m = (i, j) => M2[i * N + j];
+    const L = [S, ...B, ...near.sort((a, b) => a[0] - b[0]).slice(0, 380).map(x => x[1])], N = L.length, M2 = sub(L), m = (i, j) => M2[i * N + j];
     const r = [0, ...B.map((_, i) => i + 1)], inn = new Set(r);
     let T = 0; for (let i = 1; i < r.length; i++) T += m(r[i - 1], r[i]) + L[r[i]].s;
     const cap = budget < Infinity ? budget : T * 2;
