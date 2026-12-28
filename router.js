@@ -83,6 +83,8 @@
 
   const euclid = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+  /* couper à pied, seulement sur de courtes distances et sans contourner un accès imposé ; ou faute de route */
+  const walk = (a, b, road) => { const e = euclid(a, b); return e < (a.acc || b.acc ? 60 : 250) || !isFinite(road) ? e / FOOT : Infinity; };
   function matrix(P, air, tick) {
     const n = P.length, M = new Float32Array(n * n);
     if (air) {
@@ -100,7 +102,7 @@
         rows.set(P[i].n, row);
       }
       for (let j = 0; j < n; j++) if (i !== j) {
-        const direct = euclid(P[i], P[j]) / FOOT;
+        const direct = walk(P[i], P[j], row[j]);
         M[i * n + j] = Math.min(direct, row[j] + P[i].a + P[j].a);
       }
       if (tick && i % 20 === 0) tick(i / n);
@@ -265,12 +267,14 @@
     return route;
   }
 
+  /* A.acc = [x, y de l'endroit où se garer, puis points du chemin à pied]. Un tronçon rend aussi u et v : nombre de points hors route au début et à la fin */
+  const hop = (P, back) => { const q = P.acc ? [...P.acc, P.x, P.y] : [P.x, P.y]; if (!back) return q; const r = []; for (let i = q.length - 2; i >= 0; i -= 2) r.push(q[i], q[i + 1]); return r; };
   function leg(A, B, air) {
     const e = euclid(A, B);
     if (air) return { m: Math.round(e), t: e / AIR + 12, p: [A.x, A.y, B.x, B.y] };
     dijkstra(A.n, new Set([B.n]), true);
     const t = G.dist[B.n] + A.a + B.a;
-    if (e / FOOT <= t || !isFinite(t)) return { m: Math.round(e), t: e / FOOT, p: [A.x, A.y, B.x, B.y], foot: 1 };
+    if (walk(A, B, t) <= t) return { m: Math.round(e), t: e / FOOT, p: [A.x, A.y, B.x, B.y], foot: 1 };
     const rev = []; let d = 0;
     for (let u = B.n; u !== A.n; u = G.prev[u]) {
       const ed = G.e[G.pe[u]], pts = ed[4]; d += ed[3];
@@ -279,13 +283,16 @@
       else for (let i = 0; i < pts.length; i += 2) rev.push([pts[i], pts[i + 1]]);
     }
     rev.push([G.xy[2 * A.n], G.xy[2 * A.n + 1]]);
-    const p = [A.x, A.y]; for (let i = rev.length - 1; i >= 0; i--) p.push(rev[i][0], rev[i][1]); p.push(B.x, B.y);
-    return { m: Math.round(d + A.d + B.d), t, p };
+    const u = hop(A, true), v = hop(B), p = u.slice(); for (let i = rev.length - 1; i >= 0; i--) p.push(rev[i][0], rev[i][1]); p.push(...v);
+    const off = P => P.acc || P.d > 30;
+    return { m: Math.round(d + A.d + B.d), t, p, u: off(A) ? u.length / 2 : 0, v: off(B) ? v.length / 2 : 0 };
   }
 
   function snap(p, air) {
     if (air) return p;
-    const [n, d] = nearest(p.x, p.y);
+    const c = p.acc, [n, d0] = c ? nearest(c[0], c[1]) : nearest(p.x, p.y);
+    if (c) { const q = [...c, p.x, p.y]; let w = 0; for (let i = 2; i < q.length; i += 2) w += Math.hypot(q[i] - q[i - 2], q[i + 1] - q[i - 1]); p.n = n; p.d = d0 + w; p.a = d0 / 12 + 5 + w / 3; return p; }
+    const d = d0;
     p.n = n; p.d = d; p.a = d < 60 ? d / 12 : 5 + (d - 60) / (p.wet ? SWIM : FOOT);
     return p;
   }

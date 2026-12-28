@@ -72,3 +72,16 @@ const PRESET = [
 const WINDOW = { 'gang-operation-012': [5, 6], 'gang-operation-013': [5, 6], 'magazine-008': [1, 3], 'mini-golf-001': [1, 5], 'card-delights-002': [1, 2], 'magazine-040': [1, 1], 'magazine-041': [1, 1], 'meditation-002': [1, 1], 'waink-curiosity-039': [2, 6], 'magazine-056': [1, 3], 'magazine-057': [1, 3], 'magazine-058': [1, 1], 'magazine-116': [5, 6], 'easter-egg-199': [9, 9], 'race-009': [2, 6], 'race-010': [2, 6], 'race-011': [2, 6], 'race-012': [2, 6], 'race-013': [2, 6], 'race-014': [2, 6], 'race-015': [2, 6], 'race-018': [2, 6], 'race-019': [2, 6], 'race-020': [2, 6], 'race-021': [2, 6], 'race-022': [2, 6], 'race-023': [2, 6], 'race-025': [2, 6], 'race-039': [3, 6], 'race-040': [3, 6], 'race-041': [3, 6], 'race-042': [3, 6], 'race-043': [3, 6], 'race-044': [3, 6], 'race-045': [3, 6], 'race-046': [3, 6], 'race-047': [3, 6], 'magazine-045': [1, 1], 'card-vice-city-narcos-030': [3, 6], 'card-vice-city-flamingos-033': [3, 6], 'card-backyard-wrestling-025': [3, 6] };
 // mission qui débloque, quand elle est connue
 const AFTER = { bank: '« Enquête de solvabilité »', payday: '« Enquête de solvabilité »', smash: '« Pause café »' };
+
+/* accès aux lieux difficiles à rejoindre : t = consigne courte ; a = où se garer, w = passage à pied, m = repères à montrer sur la carte */
+const ACCESS = {
+  'meditation-001': { t: 'En bateau ou en hydroglisseur. Au bout du ponton, près de la tour de guet.' },
+  'meditation-003': { t: 'En jet-ski ou en bateau. Sur le petit banc de sable, tout au nord.' },
+  'meditation-004': { t: 'Au bout du chemin de terre, derrière le van hippie, côté rivière.' },
+  'meditation-005': { t: 'Monte par le chemin en pente. Au bord de la falaise, près du tas de rochers rouges.' },
+  'meditation-006': { t: 'Descends par le chemin de terre. Dans les ruines, juste à côté de la roue à eau.' },
+  'meditation-007': { t: 'Gare-toi à la station Redshaw\'s, traverse la route, puis monte à pied à droite du panneau jusqu\'à la tour. La dalle est juste derrière.', a: [13245, 9412], w: [13279, 9371, 13320, 9290], m: [[13331, 9283, 'Tour'], [13245, 9412, 'Se garer ici']] },
+  'meditation-008': { t: 'Par le petit chemin de terre au nord de la rivière. Face à la cascade.' },
+  'meditation-009': { t: 'Longe la plage à pied jusqu\'aux rochers qui avancent dans l\'eau. Cherche la lanterne et les pierres empilées.' },
+  'meditation-010': { t: 'En quad ou en tout-terrain. Au sommet, dans le cercle de pierres.' },
+};

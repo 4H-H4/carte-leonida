@@ -249,7 +249,11 @@ function candidates(keys, mode) {
 const lastOf = C => { const c = C.find(c => c.id === LAST), n = medPs().filter(p => p.id !== LAST).map(p => p.id); if (c && n.length) { c.late = 1; c.need = n; } };
 const stay = p => halves(p) === 1 ? stay1(p) / 2 : stay1(p);
 const stay1 = p => p.k === 'trophy' ? TR[trophyOf(p)].s || 300 : STOP[p.k] || (p.k === 'bank' && p.fl & 1 ? 420 : (RQ[p.r] || {}).s || 30);
-const cand = (p, q, qk, v, w) => ({ id: p.id, x: p.x, y: p.y, s: stay(p), v: p.k === 'bank' && p.fl & 1 && CNT.vault < 8 ? v + .25 : v, q: qk, w, g: p.g, wet: q.wet || p.k === 'treasure' });
+/* où se garer et par où passer à pied, pour les lieux où la route la plus proche n'est pas le bon accès */
+const accOf = p => { const a = ACCESS[p.id]; return a && a.a ? [...a.a, ...(a.w || [])] : undefined; };
+/* consigne d'accès courte : la nôtre, sinon le début de l'indice */
+const hint = p => { const a = ACCESS[p.id]; if (a) return a.t; const s = (p.d || '').match(/^[\s\S]{20,}?[.!?](?=\s|$)/), t = s ? s[0] : p.d || ''; return t.length > 130 ? t.slice(0, 126).replace(/\s\S*$/, '') + '…' : t; };
+const cand = (p, q, qk, v, w) => ({ id: p.id, acc: accOf(p), x: p.x, y: p.y, s: stay(p), v: p.k === 'bank' && p.fl & 1 && CNT.vault < 8 ? v + .25 : v, q: qk, w, g: p.g, wet: q.wet || p.k === 'treasure' });
 
 /* ---------- calcul dans un worker, sinon dans la page ---------- */
 let worker = null, jobs = {}, jobN = 0, roadsData = null;
@@ -307,7 +311,7 @@ const saveRoute = () => setVal('route', R ? { ids: R.ids, mode: R.mode, start: R
 let routeAt = 0;
 /* tronçons d'un ordre déjà fixé. at = [rang, x, y, nom] : nouveau départ choisi en cours de route, avant l'arrêt de ce rang */
 async function legsOf(ids, mode, start, at) {
-  const C = ids.map(i => { const p = BY[i]; return { id: i, x: p.x, y: p.y, wet: p.k === 'underwater' || p.k === 'treasure' }; });
+  const C = ids.map(i => { const p = BY[i]; return { id: i, x: p.x, y: p.y, acc: accOf(p), wet: p.k === 'underwater' || p.k === 'treasure' }; });
   if (at) C.splice(at[0], 0, { id: '@', x: at[1], y: at[2] });
   const r = await solve({ start, mode, fixed: 1, cand: C });
   return at ? r.legs.filter((l, i) => i !== at[0]) : r.legs;
@@ -320,7 +324,7 @@ async function reorder(from, back) {
   const done = cur.ids.filter(has).sort((a, b) => by(a) - by(b)), left = cur.ids.filter(i => !doneStop(i)), off = cur.ids.filter(i => cur.skip[i] && !has(i));
   if (!left.length) return;
   const last = BY[done[done.length - 1]], p = from || last || { x: cur.start[0], y: cur.start[1] };
-  const Q = {}, C = left.map((id, i) => { Q['r' + i] = 1; const o = BY[id]; return { id, x: o.x, y: o.y, s: 0, v: 1, q: 'r' + i, w: 1, g: '', wet: o.k === 'underwater' || o.k === 'treasure' }; });
+  const Q = {}, C = left.map((id, i) => { Q['r' + i] = 1; const o = BY[id]; return { id, x: o.x, y: o.y, acc: accOf(o), s: 0, v: 1, q: 'r' + i, w: 1, g: '', wet: o.k === 'underwater' || o.k === 'treasure' }; });
   lateR = true; lastOf(C); { const c = C.find(c => c.late); if (c) c.need = c.need.filter(i => left.includes(i)); if (c && !c.need.length) delete c.late; }
   const f = medMissed() ? C.findIndex(c => c.id === LEARN) : -1, F = f < 0 ? null : C.splice(f, 1)[0];
   try {
@@ -394,7 +398,7 @@ function drawNext() {
   if (i < 0 || sel === R.ids[i] && !wide()) { b.hidden = true; return; } // la fiche ouverte dit déjà tout de cet arrêt
   const p = BY[R.ids[i]], l = R.legs[i], st = stepOf(p);
   b.hidden = false;
-  b.innerHTML = `<button type="button" class="go" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${i + 1}. ${esc(p.n)}</b><small>${esc(KIND[p.k][0])} · ${dist(l.m).replace(' ', '\u00a0')}${st ? ` · <b class="fr">${frac(st)}</b>` : ''}${LABELS.length ? '<br>' + esc(where(p).a) : ''}</small></span></button><button type="button" class="btn sq" data-skip="${p.id}" aria-label="Passer cet arrêt">${ico('skip')}</button><button type="button" class="btn hot" data-tick="${p.id}">Fait</button>`;
+  b.innerHTML = `<button type="button" class="go" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${i + 1}. ${esc(p.n)}</b><small>${esc(KIND[p.k][0])} · ${dist(l.m).replace(' ', '\u00a0')}${st ? ` · <b class="fr">${frac(st)}</b>` : ''}${LABELS.length ? '<br>' + esc(where(p).a) : ''}</small></span></button><button type="button" class="btn sq" data-skip="${p.id}" aria-label="Passer cet arrêt">${ico('skip')}</button><button type="button" class="btn hot" data-tick="${p.id}">Fait</button>${hint(p) ? `<p class="how">${esc(hint(p))}</p>` : ''}`;
 }
 
 /* ---------- suivi ---------- */
@@ -867,6 +871,7 @@ document.addEventListener('click', async e => {
   switch (b.id) {
     case 'pct': return go('track');
     case 'findBtn': go('map'); pos('full'); return $('q').focus();
+    case 'd3Btn': return set3d(!is3d);
     case 'fitBtn': return R ? fitRoute() : fitAll();
     case 'pick': picking = true; $('banner').hidden = false; closeCard(); return pos('peek');
     case 'cancelPick': picking = false; $('banner').hidden = true; return pos('mid');
@@ -929,16 +934,19 @@ let map = null, ready = false, startM = null;
 const LL = (x, y) => { const mx = .5 + (x / 32 - 512) / 16384, my = .5 + (y / 32 - 512) / 16384; return [mx * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180 / Math.PI]; };
 const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches; };
 /* mêmes couleurs que la carte affichée en jeu, de jour comme de nuit, pour passer de l'une à l'autre sans réfléchir */
-const MAPC = { water: '#4ea6c8', foam: '#8fd0e2', shallow: '#79c2d6', land: '#86b394', sand: '#efe0b4', park: '#659a78', urban: '#c9c4d9', paved: '#fbfaff', building: '#9a94bd', rail: '#8b85a6', casing: '#a9a5bd', minor: '#c3d3c6', street: '#ffffff', main: '#ffffff', highway: '#ffe08a', edge: '#b78f35' };
-const T = () => MAPC;
+/* teintes de la carte du jeu, de jour ; formes et couleurs redessinées, aucune image du jeu */
+const MAPC = { water: '#2f86a6', mid: '#3a96b6', shallow: '#53b0cb', foam: '#a5dbe6', land: '#82b08c', sand: '#d9c794', park: '#6fa27d', urban: '#a9b0b6', paved: '#dcdbe4', building: '#8d97b8', roof: '#a7b0cd', rail: '#8b93b3', minor: '#d9d5e2', street: '#dedbe8', main: '#e6e3ee', highway: '#f0e2b6', edge: '#a8946a' };
+const T = () => MAPC, MZ = 76.44; // MZ : mètres du globe pour un mètre du jeu
 const FC = f => ({ type: 'FeatureCollection', features: f });
 const W = (...a) => ['interpolate', ['exponential', 1.6], ['zoom'], ...a];
 function layers() {
   const t = T(), L = [{ id: 'bg', type: 'background', paint: { 'background-color': t.water } }];
   const fill = (id, c, min) => L.push({ id, type: 'fill', source: 'g-' + id, minzoom: min || 0, paint: { 'fill-color': c, 'fill-antialias': id !== 'building' } });
-  fill('shallow', t.shallow);
-  L.push({ id: 'shore', type: 'line', source: 'g-land', layout: { 'line-join': 'round' }, paint: { 'line-color': t.foam, 'line-width': W(3, 2, 8, 9, 11, 26), 'line-blur': W(3, 1.4, 8, 5, 11, 15), 'line-opacity': .7 } });
-  fill('land', t.land); fill('sand', t.sand); fill('park', t.park); fill('urban', t.urban); fill('paved', t.paved); fill('building', t.building, 6.6);
+  fill('mid', t.mid); fill('shallow', t.shallow);
+  L.push({ id: 'shore', type: 'line', source: 'g-land', layout: { 'line-join': 'round' }, paint: { 'line-color': t.foam, 'line-width': W(3, 2, 8, 9, 11, 26), 'line-blur': W(3, 1.4, 8, 5, 11, 15), 'line-opacity': .6 } });
+  fill('land', t.land); fill('sand', t.sand); fill('park', t.park); fill('urban', t.urban); fill('paved', t.paved);
+  L.push({ id: 'relief', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 4, .5, 7, .4, 9.5, .2], 'hillshade-shadow-color': '#2c5a4a', 'hillshade-highlight-color': '#e6f2c8', 'hillshade-accent-color': '#3f6f58', 'hillshade-illumination-direction': 315 } });
+  fill('building', t.building, 6.2);
   const line = (id, src, k, c, w, min) => L.push({ id, type: 'line', source: src, minzoom: min || 0, ...(k == null ? {} : { filter: ['==', ['get', 'k'], k] }), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c, 'line-width': w } });
   line('rail', 'rail', null, t.rail, W(4, .5, 8, 1.4, 11, 4), 5.2);
   /* rues et autoroutes à leur vraie forme ; de loin, un trait les garde visibles */
@@ -969,11 +977,11 @@ function repBadge(name, color, glyph) {
 }
 const glyphImg = (k, c = '#fff') => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${(ICON[k] || ICON.pin).replace(/currentColor/g, c)}</svg>`); });
 /* noms : 0 comté, 1 ville ou grand lieu, 2 quartier, 3 repère connu ; blancs cernés de sombre, comme en jeu */
-const LST = [['600 14px', 1.6, '#fff', 1], ['700 17px', 0, '#fff', 0], ['600 14.5px', 0, '#fff', 0], ['500 12.5px', 0, '#fff6d8', 0]];
+const LST = [['600 14px', 1.6, '#fff', 1], ['700 17px', 0, '#fff', 0], ['600 14.5px', 0, '#fff', 0], ['500 12.5px', 0, '#fff6d8', 0], ['italic 500 15px', 1.2, '#dff3fa', 0]];
 function labelImgs(L) {
   L.forEach((l, i) => {
     const [w0, sp, col, up] = LST[l[3]], n = up ? l[0].toUpperCase() : l[0], r = 2, c = document.createElement('canvas'), x = c.getContext('2d'), f = w0 + ' Outfit,system-ui,sans-serif'; x.font = f;
-    const ch = [...n], w = Math.ceil(x.measureText(n).width + sp * ch.length) + 12; c.width = w * r; c.height = 26 * r; x.scale(r, r); x.font = f; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineWidth = 4.5; x.strokeStyle = 'rgba(38,28,58,.88)'; x.fillStyle = col;
+    const ch = [...n], w = Math.ceil(x.measureText(n).width + sp * ch.length) + 12; c.width = w * r; c.height = 26 * r; x.scale(r, r); x.font = f; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineWidth = 4.5; x.strokeStyle = l[3] === 4 ? 'rgba(24,72,96,.6)' : 'rgba(38,28,58,.88)'; x.fillStyle = col;
     for (const st of [1, 0]) { let px = 6; for (const g of sp ? ch : [n]) { st ? x.strokeText(g, px, 13) : x.fillText(g, px, 13); px += x.measureText(g).width + sp; } }
     const d = x.getImageData(0, 0, c.width, c.height); if (map.hasImage('l' + i)) map.updateImage('l' + i, d); else map.addImage('l' + i, d, { pixelRatio: r });
   });
@@ -990,37 +998,101 @@ function paint() {
   if (key !== lastPins) { lastPins = key; const nb = {}; for (const p of vis) nb[p.k] = (nb[p.k] || 0) + 1; /* vus de loin, les lieux rares passent devant */ src('pins', FC(vis.map(p => ({ type: 'Feature', properties: { i: p.i, o: nb[p.k] + (has(p.id) ? 1e4 : 0), c: has(p.id) ? '#9a8c9c' : KIND[p.k][1], m: 'k-' + p.k + (has(p.id) ? '-f' : '') }, geometry: { type: 'Point', coordinates: p.ll } })))); }
   const n = nextI(), L = [], N = [];
   if (R) {
-    R.legs.forEach((l, i) => { if (n >= 0 && i > n && doneStop(R.ids[i])) return; const c = []; for (let j = 0; j < l.p.length; j += 2) c.push(LL(l.p[j], l.p[j + 1])); L.push({ type: 'Feature', properties: { s: i === n ? 2 : i < n || n < 0 ? 0 : 1 }, geometry: { type: 'LineString', coordinates: c } }); });
+    R.legs.forEach((l, i) => { if (n >= 0 && i > n && doneStop(R.ids[i])) return; const c = []; for (let j = 0; j < l.p.length; j += 2) c.push(LL(l.p[j], l.p[j + 1]));
+      /* hors route, le trait devient pointillé */
+      const s = i === n ? 2 : i < n || n < 0 ? 0 : 1, put = (a, b, w) => b - a > 1 && L.push({ type: 'Feature', properties: { s, w }, geometry: { type: 'LineString', coordinates: c.slice(a, b) } }), k = c.length;
+      if (l.foot) return put(0, k, 1);
+      const u = l.u || 0, v = l.v || 0; put(u, k - v, 0); if (u) put(0, u + 1, 1); if (v) put(k - v - 1, k, 1);
+    });
     R.ids.forEach((id, i) => { const p = BY[id]; N.push({ type: 'Feature', properties: { i: p.i, m: 'n|' + (i + 1) + '|' + (doneStop(id) ? 0 : KIND[p.k][1]), z: i === n ? 1 : 0, o: i === n ? -1 : i }, geometry: { type: 'Point', coordinates: p.ll } }); });
   }
-  src('route', FC(L)); src('stops', FC(N));
+  src('route', FC(L)); src('stops', FC(N)); paintAcc();
   const s = R ? R.at && nextI() >= 0 ? { x: R.at[1], y: R.at[2] } : { x: R.start[0], y: R.start[1] } : startPoint();
   if (!startM) { const e = document.createElement('div'); e.className = 'start'; startM = new maplibregl.Marker({ element: e }).setLngLat(LL(s.x, s.y)).addTo(map); } else startM.setLngLat(LL(s.x, s.y));
   paintSel();
 }
-function paintSel() { if (ready) src('sel', FC(sel ? [{ type: 'Feature', properties: { m: (isRep(BY[sel].k) ? 'r-' : 'k-') + BY[sel].k, s: R && R.ids.includes(sel) ? 1 : 0 }, geometry: { type: 'Point', coordinates: BY[sel].ll } }] : [])); }
+/* repères d'accès (où se garer, tour…) du lieu ouvert, sinon de l'étape en cours */
+function paintAcc() {
+  if (!ready) return;
+  const i = nextI(), a = ACCESS[sel || i >= 0 && R.ids[i]] || ACCESS[i >= 0 && R.ids[i]];
+  src('acc', FC((a && a.m || []).map(m => ({ type: 'Feature', properties: { m: 'a|' + m[2] }, geometry: { type: 'Point', coordinates: LL(m[0], m[1]) } }))));
+}
+/* étiquette avec sa pointe, posée sur l'endroit exact */
+function flag(id, t) {
+  const r = 2, c = document.createElement('canvas'), x = c.getContext('2d'), f = '700 13px Outfit,system-ui,sans-serif'; x.font = f;
+  const w = Math.ceil(x.measureText(t).width) + 18, h = 32; c.width = w * r; c.height = h * r; x.scale(r, r);
+  x.fillStyle = '#2c1231'; x.beginPath(); x.moveTo(w / 2, 1); x.lineTo(w / 2 + 6, 8); x.arcTo(w - 1, 8, w - 1, 31, 7); x.arcTo(w - 1, 31, 1, 31, 7); x.arcTo(1, 31, 1, 8, 7); x.arcTo(1, 8, w / 2, 8, 7); x.lineTo(w / 2 - 6, 8); x.closePath(); x.fill();
+  x.font = f; x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, w / 2, 20);
+  map.addImage(id, x.getImageData(0, 0, w * r, h * r), { pixelRatio: r });
+}
+function paintSel() { paintAcc(); if (ready) src('sel', FC(sel ? [{ type: 'Feature', properties: { m: (isRep(BY[sel].k) ? 'r-' : 'k-') + BY[sel].k, s: R && R.ids.includes(sel) ? 1 : 0 }, geometry: { type: 'Point', coordinates: BY[sel].ll } }] : [])); }
 function fitAll() { map && map.fitBounds([LL(225 * 32, 800 * 32), LL(600 * 32, 235 * 32)], { padding: pad(), duration: calm ? 0 : 600 }); }
 function fitRoute() {
   if (!map || !R) return; const b = new maplibregl.LngLatBounds(LL(...R.start.slice(0, 2)), LL(...R.start.slice(0, 2)));
   R.ids.forEach(i => b.extend(BY[i].ll)); map.fitBounds(b, { padding: pad(), maxZoom: 9, duration: calm ? 0 : 700 });
 }
+/* ---------- vue 3D : relief et immeubles. Si l'appareil peine, on baisse la définition, puis on revient en 2D ---------- */
+let is3d = false, watch3 = 0;
+const SHARP = Math.min(2, window.devicePixelRatio || 1);
+function set3d(on, quiet) {
+  if (!map || !ready || on === is3d) return;
+  is3d = on; setConf('3d', on ? 1 : 0); clearInterval(watch3);
+  const b = $('d3Btn'); b.textContent = on ? '2D' : '3D'; b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Revenir en vue 2D' : 'Vue 3D');
+  try {
+    if (on) {
+      try { localStorage['leonida100.3d'] = '1'; } catch (e) {}
+      map.setPixelRatio(Math.min(SHARP, 1.5)); map.setMaxPitch(62); map.setTerrain({ source: 'dem3', exaggeration: 1.15 });
+      map.setLayoutProperty('building', 'visibility', 'none');
+      map.addLayer({ id: 'bat3', type: 'fill-extrusion', source: 'g-building', minzoom: 6, filter: ['>', ['get', 'h'], 0], paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'h'], 0, '#a5adc6', 20 * MZ, '#97a1c0', 90 * MZ, '#8792b8', 250 * MZ, '#7682ad'], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 6, 0, 6.8, ['get', 'h']], 'fill-extrusion-opacity': .88, 'fill-extrusion-vertical-gradient': true } }, 'rc');
+      map.dragRotate.enable(); map.touchPitch.enable(); map.touchZoomRotate.enableRotation();
+      map.easeTo({ pitch: 55, bearing: -12, zoom: Math.max(map.getZoom(), 5.4), duration: calm ? 0 : 900 });
+      watch(); if (!conf('3dn', 0) && !quiet) { setConf('3dn', 1); toast('Deux doigts pour tourner et incliner. Routes, côtes et emprise des bâtiments : tracé du jeu. Relief et hauteurs : estimés.'); }
+    } else {
+      try { delete localStorage['leonida100.3d']; } catch (e) {}
+      if (map.getLayer('bat3')) map.removeLayer('bat3');
+      map.setLayoutProperty('building', 'visibility', 'visible'); map.dragRotate.disable(); map.touchPitch.disable(); map.touchZoomRotate.disableRotation();
+      map.setTerrain(null); map.setPixelRatio(SHARP);
+      if (calm) map.jumpTo({ pitch: 0, bearing: 0 }); else map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+    }
+  } catch (e) { if (on) { set3d(false); toast('La vue 3D ne marche pas sur cet appareil. Retour en 2D.'); } }
+}
+/* mesure la fluidité pendant les mouvements : images de plus de 90 ms en majorité, deux fois de suite */
+function watch() {
+  let T = [], last = 0, bad = 0;
+  const f = () => { const t = performance.now(); if (map.isMoving() && last && t - last < 1500) T.push(t - last); last = map.isMoving() ? t : 0; };
+  map.on('render', f);
+  watch3 = setInterval(() => {
+    if (!is3d) { clearInterval(watch3); return map.off('render', f); }
+    if (T.length < 12) return;
+    const m = T.sort((a, b) => a - b)[T.length >> 1]; T = [];
+    if (m < 90) { bad = 0; try { delete localStorage['leonida100.3d']; } catch (e) {} return; }
+    if (++bad < 2) return; bad = 0;
+    if (map.getPixelRatio() > 1) return map.setPixelRatio(1);
+    map.off('render', f); set3d(false); toast('La vue 3D rame sur cet appareil. Retour en 2D.');
+  }, 1200);
+}
 async function initMap(base) {
   const ring = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(LL(r[i] * 2, r[i + 1] * 2)); return o; };
   const poly = a => ({ type: 'geojson', maxzoom: 11, tolerance: .5, data: FC((a || []).map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: p.map(ring) } }))) });
-  const src0 = {}; for (const k of ['shallow', 'land', 'sand', 'park', 'urban', 'paved', 'building', 'streets', 'motorway']) src0['g-' + k] = poly(base[k]);
+  const src0 = {}; for (const k of ['mid', 'shallow', 'land', 'sand', 'park', 'urban', 'paved', 'streets', 'motorway']) src0['g-' + k] = poly(base[k]);
+  /* bâtiments en mètres, avec leur hauteur ; relief en tuiles */
+  src0['g-building'] = { type: 'geojson', maxzoom: 10, tolerance: .3, data: FC(base.building.map(([h, ...p]) => ({ type: 'Feature', properties: { h: h * MZ }, geometry: { type: 'Polygon', coordinates: p.map(r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(LL(r[i], r[i + 1])); return o; }) } }))) };
+  for (const k of ['dem', 'dem3']) src0[k] = { type: 'raster-dem', tiles: [new URL('dem/', document.baseURI).href + '{z}/{x}/{y}.png' + VQ], tileSize: 256, encoding: 'mapbox', minzoom: 4, maxzoom: 7, bounds: [...LL(128 * 32, 896 * 32), ...LL(640 * 32, 128 * 32)] };
   src0.rail = { type: 'geojson', data: FC(base.rails.map(r => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring(r) } }))) };
   const g = [[], [], [], []], n = roadsData.n;
   for (const [k, a, b, , p] of roadsData.e) { if (k > 3) continue; const c = [LL(n[2 * a], n[2 * a + 1])]; for (let i = 0; i < p.length; i += 2) c.push(LL(p[i], p[i + 1])); c.push(LL(n[2 * b], n[2 * b + 1])); g[k].push(c); }
   src0.road = { type: 'geojson', maxzoom: 11, tolerance: .4, data: FC(g.map((c, k) => ({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: c } }))) };
-  for (const k of ['pins', 'reps', 'route', 'stops', 'sel']) src0[k] = { type: 'geojson', data: FC([]), tolerance: .3 };
+  for (const k of ['pins', 'reps', 'route', 'stops', 'sel', 'acc']) src0[k] = { type: 'geojson', data: FC([]), tolerance: .3 };
   src0.lab = { type: 'geojson', data: FC([]) };
   const st = startPoint();
   map = new maplibregl.Map({
     container: 'map', attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, renderWorldCopies: false, fadeDuration: 0, minZoom: 2.6, maxZoom: 11.4,
     maxPixelRatio: 2, maxBounds: [LL(-900 * 32, 2300 * 32), LL(1900 * 32, -700 * 32)], center: LL(st.x, st.y), zoom: 5.6,
     style: { version: 8, sources: src0, layers: [...layers(),
-      { id: 'rc', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': W(4, 4, 8, 9, 11, 16), 'line-opacity': ['match', ['get', 's'], 0, .25, .95] } },
-      { id: 'rl', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 's'] }, paint: { 'line-color': ['match', ['get', 's'], 2, '#d81e64', 1, '#7a2f8f', '#9a8c9c'], 'line-width': W(4, 2.2, 8, 5.5, 11, 10), 'line-opacity': ['match', ['get', 's'], 0, .5, 1] } },
+      { id: 'rc', type: 'line', source: 'route', filter: ['!=', ['get', 'w'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': W(4, 4, 8, 9, 11, 16), 'line-opacity': ['match', ['get', 's'], 0, .25, .95] } },
+      { id: 'rwc', type: 'line', source: 'route', filter: ['==', ['get', 'w'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': W(4, 3, 8, 7, 11, 13), 'line-opacity': ['match', ['get', 's'], 0, .2, .6] } },
+      { id: 'rw', type: 'line', source: 'route', filter: ['==', ['get', 'w'], 1], layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 's'] }, paint: { 'line-color': ['match', ['get', 's'], 2, '#d81e64', 1, '#7a2f8f', '#9a8c9c'], 'line-width': W(4, 2, 8, 4.5, 11, 8), 'line-dasharray': [.05, 1.7] } },
+      { id: 'rl', type: 'line', source: 'route', filter: ['!=', ['get', 'w'], 1], layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 's'] }, paint: { 'line-color': ['match', ['get', 's'], 2, '#d81e64', 1, '#7a2f8f', '#9a8c9c'], 'line-width': W(4, 2.2, 8, 5.5, 11, 10), 'line-opacity': ['match', ['get', 's'], 0, .5, 1] } },
       { id: 'dots', type: 'circle', source: 'pins', maxzoom: 7.4, paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 1.5, 5.5, 3, 7.4, 6.5], 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4, .7, 6.5, 1], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4, .5, 6.5, 1], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3.5, .5, 7, 1.4] } },
       { id: 'far', type: 'symbol', source: 'pins', maxzoom: 7.4, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-ignore-placement': false, 'icon-padding': 3, 'symbol-sort-key': ['get', 'o'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 3.5, .56, 7.4, .72] } },
       { id: 'rep', type: 'symbol', source: 'reps', maxzoom: 8, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-padding': 1, 'symbol-sort-key': ['get', 'o'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 4, .5, 8, .8] } },
@@ -1028,13 +1100,16 @@ async function initMap(base) {
       { id: 'ic', type: 'symbol', source: 'pins', minzoom: 7.4, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 7.4, .72, 9, 1] } },
       { id: 'rep2', type: 'symbol', source: 'reps', minzoom: 8, layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, .8, 9.5, 1.05] } },
       /* les noms passent au-dessus des lieux et s'effacent entre eux ; plus on approche, plus ils sont précis */
-      ...[[0, 0, 5.4], [1, 3.6, 12], [2, 5.9, 12], [3, 7.3, 12]].map(([l, a, b]) => ({ id: 'lab' + l, type: 'symbol', source: 'lab', minzoom: a, maxzoom: b, filter: ['==', ['get', 'l'], l], layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-ignore-placement': false, 'icon-padding': 4, 'icon-size': l === 1 ? ['interpolate', ['linear'], ['zoom'], 3.6, .72, 7, 1, 9, 1.15] : l === 0 ? ['interpolate', ['linear'], ['zoom'], 3, .72, 5.4, 1] : 1 } })).reverse(),
+      ...[[4, 3, 8], [0, 0, 5.4], [1, 3.6, 12], [2, 5.9, 12], [3, 7.3, 12]].map(([l, a, b]) => ({ id: 'lab' + l, type: 'symbol', source: 'lab', minzoom: a, maxzoom: b, filter: ['==', ['get', 'l'], l], layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': false, 'icon-ignore-placement': false, 'icon-padding': 4, 'icon-size': l === 1 ? ['interpolate', ['linear'], ['zoom'], 3.6, .72, 7, 1, 9, 1.15] : l === 0 ? ['interpolate', ['linear'], ['zoom'], 3, .72, 5.4, 1] : 1 } })).reverse(),
       { id: 'seli', type: 'symbol', source: 'sel', filter: ['==', ['get', 's'], 0], layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': 1.1 } },
       { id: 'stops', type: 'symbol', source: 'stops', layout: { 'icon-image': ['get', 'm'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['-', 0, ['get', 'o']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 4.5, ['case', ['==', ['get', 'z'], 1], .95, .55], 7, ['case', ['==', ['get', 'z'], 1], 1.3, .9]] } },
+      { id: 'acc', type: 'symbol', source: 'acc', minzoom: 7.5, layout: { 'icon-image': ['get', 'm'], 'icon-anchor': 'top', 'icon-allow-overlap': true, 'icon-ignore-placement': true } },
     ] },
   });
+  if (location.hostname === 'localhost') window.__m = map; // essais
   map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
-  map.on('styleimagemissing', e => { const [a, n, c] = e.id.split('|'); if (a === 'n') badge(e.id, c, n, c === '0'); });
+  map.getCanvas().addEventListener('webglcontextlost', () => { if (is3d) { setConf('3d', 0); setTimeout(() => location.reload(), 300); } });
+  map.on('styleimagemissing', e => { const [a, n, c] = e.id.split('|'); if (a === 'n') badge(e.id, c, n, c === '0'); else if (a === 'a') flag(e.id, n); });
   map.on('click', e => {
     if (picking) { const m = maplibregl.MercatorCoordinate.fromLngLat(e.lngLat); setStart([Math.round(((m.x - .5) * 16384 + 512) * 32), Math.round(((m.y - .5) * 16384 + 512) * 32)]); if (R) { R = null; saveRoute(); } go('route'); pos('mid'); refresh(); return; }
     const { x, y } = e.point, r = 16;
@@ -1044,10 +1119,14 @@ async function initMap(base) {
   });
   const show = async () => {
     try { await Promise.race([document.fonts.load('600 15px Outfit'), new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
-    labelImgs(LABELS);
+    const names = [...LABELS, ...(base.mers || []).map(m => [...m, 4])];
+    labelImgs(names);
     await Promise.all(Object.keys(KIND).map(async k => { if (isRep(k)) repBadge('r-' + k, KIND[k][1], await glyphImg(k, KIND[k][1])); const g = await glyphImg(k); badge('k-' + k, KIND[k][1], g); badge('k-' + k + '-f', '', g, true); }));
-    src('lab', FC(LABELS.map((l, i) => ({ type: 'Feature', properties: { m: 'l' + i, l: l[3], o: l[3] === 1 ? 0 : l[3] === 0 ? 1 : l[3] }, geometry: { type: 'Point', coordinates: LL(l[1] * 2, l[2] * 2) } }))));
+    src('lab', FC(names.map((l, i) => ({ type: 'Feature', properties: { m: 'l' + i, l: l[3], o: l[3] === 1 ? 0 : l[3] === 0 ? 1 : l[3] }, geometry: { type: 'Point', coordinates: LL(l[1] * 2, l[2] * 2) } }))));
     ready = true; $('load').hidden = true; paint(); if (R) fitRoute(); else fitAll();
+    /* si la 3D a fait planter la page la dernière fois, on repart en 2D */
+    let crash = 0; try { crash = localStorage['leonida100.3d']; delete localStorage['leonida100.3d']; } catch (e) {}
+    if (conf('3d', 0)) crash ? setConf('3d', 0) : map.once('idle', () => set3d(true, true));
   };
   map.once('load', show);
 }
@@ -1057,7 +1136,7 @@ $('findBtn').innerHTML = ico('search'); $('fitBtn').innerHTML = ico('locate');
 if (SOLO && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 pos('mid', true);
 (async () => {
-  const sizes = { 'pins.json': 1.1e6, 'base.json': 1.1e6, 'roads.json': .95e6 }, got = {}, tot = 3.15e6;
+  const sizes = { 'pins.json': 1.1e6, 'base.json': 2.55e6, 'roads.json': .95e6 }, got = {}, tot = 4.6e6;
   const prog = () => $('load').querySelector('i').style.width = Math.min(100, Object.values(got).reduce((a, b) => a + b, 0) / tot * 100) + '%';
   const get = async f => {
     const r = await fetch(f + VQ); if (!r.ok) throw new Error(f);
