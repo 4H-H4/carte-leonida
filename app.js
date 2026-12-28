@@ -456,7 +456,7 @@ ${val('ch', '') ? '' : '<p class="mute" style="margin-top:6px">Pour ne pas t\'en
 <div class="f">Objectifs</div>
 <div class="chips" id="presets">${PRESET.map((p, i) => `<button type="button" data-p="${i}" aria-pressed="${!!isP(p)}">${p[0]}</button>`).join('')}</div>
 <details id="fine"${fineOpen || custom ? ' open' : ''}><summary>Choisir un par un (${on.size})</summary><div class="chips">${list.map(q => { const l = Math.max(0, q.n - CNT[q.k]); return `<button type="button" data-q="${q.k}" aria-pressed="${on.has(q.k)}">${esc(q.t)}${l ? ' · ' + nf(l) : ' ✓'}</button>`; }).join('')}</div></details>
-${what ? `<div class="f">Sur le chemin</div><div class="seg" data-c="way">${[[1, 'Ramasser ce qui est proche'], [0, 'Rien d\'autre']].map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${o[0] === conf('way', 1)}">${o[1]}</button>`).join('')}</div><p class="mute" style="margin-top:6px">${conf('way', 1) ? 'Ajoute les autres lieux du platine quand les faire maintenant coûte moins que d\'y revenir.' : 'Tu devras repasser plus tard aux mêmes endroits pour le reste du platine.'}</p>` : '<p class="mute" style="margin-top:10px">La séance vide un coin de la carte avant d\'en partir, pour ne pas repasser deux fois au même endroit.</p>'}
+${what ? `<div class="f">Sur le chemin</div><div class="seg" data-c="way">${[[1, 'Ramasser ce qui est proche'], [0, 'Rien d\'autre']].map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${o[0] === conf('way', 1)}">${o[1]}</button>`).join('')}</div><p class="mute" style="margin-top:6px">${conf('way', 1) ? 'Ajoute les autres lieux du platine quand les faire maintenant coûte moins que d\'y revenir.' : 'Tu devras repasser plus tard aux mêmes endroits pour le reste du platine.'}</p>` : '<p class="mute" style="margin-top:10px">Ce qu\'il te reste pour tes trophées, un coin de la carte après l\'autre, sans repasser deux fois au même endroit.</p>'}
 ${mode === 'car' && on.has('stunt') && what ? '<p class="mute" style="margin-top:10px">Par la route, les passages sous les ponts et entre les immeubles sont laissés de côté. Choisis l\'hélico pour les faire.</p>' : ''}
 <button id="go" type="button" class="btn hot big"${busyR || !roadsData ? ' disabled' : ''}>${busyR ? 'Calcul en cours' : roadsData ? 'Tracer l\'itinéraire' : 'Chargement'}</button>`;
     return;
@@ -1044,6 +1044,8 @@ addEventListener('resize', () => pos(P, true));
 
 /* ---------- actions ---------- */
 const setConf = (k, v) => setVal('c:' + k, v);
+/* l'ancien choix « Trophées » (deux types de lieux) devient le nouveau : tout ce qu'il reste pour les trophées */
+function oldPick() { if (conf('w2', 0)) return; const w = conf('what', null); if (w && w.length === 2 && w.includes('trophy') && w.includes('meditation')) setConf('what', null); setConf('w2', 1); }
 /* nouvelle version en ligne : la page se recharge seule, à l'ouverture et au retour dans l'app.
    L'adresse change (?u=version) pour ne pas relire l'ancienne page en mémoire ; une version n'est tentée qu'une fois toutes les deux minutes. */
 async function fresh() {
@@ -1555,7 +1557,7 @@ pos('mid', true);
   };
   try {
     const [pins, base, roads, code] = await Promise.all([get('pins.json'), get('base.json'), get('roads.json'), fetch('router.js' + VQ).then(r => r.text())]);
-    roadsData = roads; index(pins); for (const p of PINS) { p.ll = LL(p.x, p.y); (KC[p.k] = KC[p.k] || []).push(p); }
+    roadsData = roads; oldPick(); index(pins); for (const p of PINS) { p.ll = LL(p.x, p.y); (KC[p.k] = KC[p.k] || []).push(p); }
     setPlaces(base); initRouter(code); refresh(); if (location.hash === '#reprise') getBack(); else if (TN) localSave();
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {}
     restoreRoute().then(() => { if (ready && R) fitRoute(); });
