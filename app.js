@@ -18,10 +18,23 @@ const CH = [['', 'Indique où tu en es', 0], ['1', 'Chapitre 1', 0], ['2', 'Chap
    Ces clés et ces identifiants ne doivent pas changer : ils portent la progression enregistrée. */
 const KEY = 'leonida100.v1';
 const S = { f: {}, m: {} };
-try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.assign(S.f, o.f); Object.assign(S.m, o.m); } catch (e) {}
+/* lecture prudente : si la sauvegarde est absente ou illisible, on reprend la copie de secours ; un texte illisible est mis de côté, jamais écrasé */
+const BAK = 'leonida100.secours', store = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const parse = t => { try { const o = JSON.parse(t); return o && typeof o === 'object' && (o.f || o.m) ? { f: o.f || {}, m: o.m || {} } : null; } catch (e) { return null; } };
+const stamp = v => Array.isArray(v) ? +v[1] || 0 : Math.abs(v) || 0;
+/* réunit deux états : pour chaque ligne, la plus récente gagne */
+const blend = o => { let ch = false; if (o) for (const g of ['f', 'm']) for (const k in o[g]) if (!(k in S[g]) || stamp(o[g][k]) > stamp(S[g][k])) { S[g][k] = o[g][k]; ch = true; } return ch; };
+{ const t = store(KEY), o = parse(t); if (t && !o) try { localStorage.setItem('leonida100.illisible', t); } catch (e) {} blend(o); if (!o || !Object.keys(o.f).length && !Object.keys(o.m).length) blend(parse(store(BAK))); }
 const has = id => S.f[id] > 0;
 const val = (k, d) => S.m[k] ? S.m[k][0] : d;
-const localSave = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+/* avant d'écrire, on relit : une autre page ouverte a pu noter autre chose entre-temps */
+let mute = false;
+const localSave = () => {
+  blend(parse(store(KEY))); const t = JSON.stringify(S);
+  try { localStorage.setItem(KEY, t); if (parse(store(KEY))) localStorage.setItem(BAK, t); }
+  catch (e) { if (!mute) { mute = true; setTimeout(() => toast('Ta progression ne peut pas s\'enregistrer ici. Quitte la navigation privée.'), 1500); } }
+};
+addEventListener('storage', e => { if (e.key === KEY && e.newValue && blend(parse(e.newValue))) refresh(); });
 let dirtyF = {}, dirtyM = {}, pushT = 0;
 function setVal(k, v) { S.m[k] = [v, now()]; dirtyM[k] = 1; localSave(); later(); }
 function setFound(id, on) { S.f[id] = on ? now() : -now(); dirtyF[id] = 1; localSave(); later(); }
@@ -905,7 +918,7 @@ async function fresh() {
     const r = await fetch('version.json?' + now(), { cache: 'no-store' }); if (!r.ok) return;
     const v = (await r.json()).v, [o, t] = (sessionStorage.getItem('maj') || '').split(' ');
     if (!v || '?v=' + v === VQ || o === v && now() - t < 12e4) return;
-    sessionStorage.setItem('maj', v + ' ' + now()); localSave(); location.replace(location.pathname + '?u=' + v);
+    sessionStorage.setItem('maj', v + ' ' + now()); localSave(); location.replace(location.pathname + '?u=' + v + location.hash);
   } catch (e) {}
 }
 /* ajoute à la progression sans jamais rien effacer. Deux formes : la sauvegarde complète, ou le code court
@@ -930,6 +943,14 @@ function applyCode(txt) {
     for (const k in o.m) if (Array.isArray(o.m[k]) && k !== 'route') setVal(k, o.m[k][0]);
     refresh(); return toast('Progression restaurée.');
   } catch (x) { return bad(); }
+}
+/* progression retrouvée : relevée sur la console du joueur le 28/12/2026. Proposée quand rien n'est noté ici, ou par l'adresse …/#reprise.
+   Version personnelle seulement : à retirer avant une ouverture au public. */
+const MINE = 'LEONIDA ch:6 t:fish1,ch1,ch2,ch3,ch4,final,trust,break,family,dwnfall,hijack,snow,andy,billy,tyrone,hot,whip,catch,tank,sneak,vault,blitz,pest,cocktail,capital,bowling,best,actions,dime,treat,spot n:race=7,stunt=15,waink=2,challenge=19,vehicle=100,bills=250000 p:strangers=4,boxes=7';
+const lost = () => !TN && !val('neuf', 0);
+const drawLost = () => { $('lost').hidden = !lost(); };
+function getBack() {
+  applyCode(MINE); if (location.hash === '#reprise') history.replaceState(null, '', location.pathname);
 }
 function setStart(v) { setConf('start', v); picking = false; $('banner').hidden = true; }
 document.addEventListener('click', async e => {
@@ -1002,6 +1023,8 @@ document.addEventListener('click', async e => {
     case 'onreset': setConf(onKey(), null); setConf('reps', null); return refresh();
     case 'onlyr': setConf('only', conf('only', 1) ? 0 : 1); return refresh();
     case 'bkc': { const t = JSON.stringify(S); $('bkt').value = t; const no = () => { $('bkt').select(); toast('Code affiché : copie-le à la main.'); }; return navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('Sauvegarde copiée.'), no) : no(); }
+    case 'lostY': return getBack();
+    case 'lostN': setVal('neuf', 1); return refresh();
     case 'bkr': b.focus(); return applyCode($('bkt').value);
   }
 });
@@ -1025,7 +1048,7 @@ function refresh() {
   if (!PINS.length) return;
   compute();
   $('pct').firstElementChild.innerHTML = plat() ? ico('trophy') + TN + '/' + ALL : pc(TOTAL) + ' %'; $('pct').querySelector('i').style.width = (plat() ? TN / ALL * 100 : TOTAL) + '%';
-  drawRoute(); drawNext(); drawTrack(); drawFit(); drawMapTab(); if (sel) drawCard();
+  drawLost(); drawRoute(); drawNext(); drawTrack(); drawFit(); drawMapTab(); if (sel) drawCard();
   if (P === 'peek') pos('peek', true);
   paint(); cheer();
 }
@@ -1295,7 +1318,8 @@ pos('mid', true);
   try {
     const [pins, base, roads, code] = await Promise.all([get('pins.json'), get('base.json'), get('roads.json'), fetch('router.js' + VQ).then(r => r.text())]);
     roadsData = roads; index(pins); for (const p of PINS) { p.ll = LL(p.x, p.y); (KC[p.k] = KC[p.k] || []).push(p); }
-    setPlaces(base); initRouter(code); refresh();
+    setPlaces(base); initRouter(code); refresh(); if (location.hash === '#reprise') getBack(); else if (TN) localSave();
+    try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {}
     restoreRoute().then(() => { if (ready && R) fitRoute(); });
     connect();
     try { await initMap(base); } catch (e) { $('load').innerHTML = '<p>La carte ne peut pas s\'afficher sur cet appareil. Le tracé et le suivi marchent quand même.</p>'; map = null; }
