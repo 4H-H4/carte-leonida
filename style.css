@@ -87,6 +87,7 @@ ol.stops{list-style:none;margin:12px 0 0;padding:0}
 .step{display:flex;gap:8px;margin:10px 0}.step input{text-align:center;font-weight:600}
 .sets{display:grid;gap:0;margin:8px 0}
 .sets div{display:flex;align-items:center;gap:10px;min-height:50px;border-top:1px solid var(--line)}.sets span{flex:1}
+.see{flex:1;display:flex;align-items:center;gap:10px;min-height:50px;text-align:left;padding:4px 0}.see svg{flex:none;width:18px;height:18px;color:var(--sea)}.see small{display:block;color:var(--mute);font-size:14px}
 .sets em{font-style:normal;color:var(--mute);font-variant-numeric:tabular-nums}
 
 .kind{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;text-align:left;padding:4px 0;border-top:1px solid var(--line)}

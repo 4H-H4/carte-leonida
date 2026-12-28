@@ -412,16 +412,29 @@ function drawNext() {
 
 /* ---------- suivi ---------- */
 let openReq = '';
-const tOpen = { x: true };
+const tOpen = { 1: true, n: true };
+/* trophées restants, rangés selon ce qu'ils demandent : un seul endroit, plusieurs lieux ou étapes, ou aucun lieu imposé */
+const WAY = [['1', 'À un seul endroit', 'Un lieu à rejoindre, et c\'est fait.'], ['n', 'Plusieurs lieux ou étapes', 'Ouvre un trophée pour voir ce qu\'il te reste et le situer sur la carte.'], ['0', 'Sans lieu imposé', 'À faire où tu veux.'], ['h', 'Avec l\'histoire', 'Impossible de les manquer.'], ['ok', 'Déjà obtenus', '']];
+const WAY1 = 'andy billy cocktail tank catch capital badluck truth sneak cal arcade bowling best'.split(' '), WAY0 = 'treat gun tenpin retail actions blitz hot'.split(' ');
+const wayOf = t => t.c === 'h' ? 'h' : WAY1.includes(t.k) ? '1' : WAY0.includes(t.k) ? '0' : 'n';
+/* où faire chaque étape d'un trophée, quand on le sait */
+const PLACE = { boxes: { g2: 'garage-002', g3: 'garage-003', g4: 'garage-004', g5: 'garage-005', g6: 'garage-006', g7: 'garage-007', g8: 'garage-008', g9: 'garage-009' }, strangers: {} };
+for (const id in STRAND) if (!PLACE.strangers[STRAND[id]]) PLACE.strangers[STRAND[id]] = id;
+/* lieux d'un trophée à cocher un par un : [lieux, titre] */
+function spots(t) {
+  const q = t.q && Object.keys(t.q)[0], left = ps => ps.filter(p => !has(p.id) && useful(p));
+  if (t.k === 'pma') return left(REQP.meditation || []);
+  if (t.k === 'randy') return left(PINS.filter(p => p.k === 'randy'));
+  return ['race', 'drone', 'bret', 'gang', 'range'].includes(q) ? left(REQP[q] || []) : [];
+}
 function drawTrack() {
   const el = $('t-track'); if (el.hidden) return;
   if (el.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   const done = REQ.filter(q => CNT[q.k] >= q.n).length; let c = '';
-  const grp = c => TROPHY.filter(t => t.c === c), got = c => grp(c).filter(t => TD[t.k]).length;
-  const fold = (c, t, p) => `<details class="tg" id="tg-${c}"${tOpen[c] ? ' open' : ''}><summary><span>${t}</span><em>${got(c)}/${grp(c).length}</em></summary><p class="mute">${p}</p>${grp(c).sort((a, b) => !!TD[a.k] - !!TD[b.k]).map(tRow).join('')}</details>`;
+  const fold = (c, t, p) => { const L = TROPHY.filter(t => c === 'ok' ? TD[t.k] : !TD[t.k] && wayOf(t) === c); return L.length ? `<details class="tg" id="tg-${c}"${tOpen[c] ? ' open' : ''}><summary><span>${t}</span><em>${L.length}</em></summary>${p ? `<p class="mute">${p}</p>` : ''}${L.map(tRow).join('')}</details>` : ''; };
   el.innerHTML = `<div class="big100"><b>${TN}</b><span class="mute">${TN < 2 ? 'trophée' : 'trophées'} sur 54 avant le platine</span></div><div class="bar"><i style="width:${TN / 54 * 100}%"></i></div>
 <button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button><button type="button" class="btn wide" id="code" style="margin:0 0 8px">${ico('copy')}Coller un code</button>` +
-    fold('x', 'À faire en plus du 100 %', 'Ces trophées ne viennent pas tout seuls en suivant la liste du 100 %.') + fold('l', 'Avec la liste du 100 %', 'Ils tombent en avançant dans la liste ci-dessous.') + fold('h', 'Avec l\'histoire', 'Impossible de les manquer.') +
+    WAY.map(w => fold(...w)).join('') +
     `<h2 style="margin-top:26px">Liste du 100 %</h2><div class="big100 sm"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
 <p class="mute" style="margin-top:10px">Le platine la demande en entier, avec le trophée « Une longue route ». Total calculé au prorata, le jeu peut arrondir autrement.</p>` +
     REQ.map(q => {
@@ -475,11 +488,15 @@ function tRow(t) {
 function tMore(t) {
   const pin = BY['trophy-' + t.k] || t.at && BY[t.at[0]], q = t.q && RQ[Object.keys(t.q)[0]];
   let h = '<div class="more">';
-  if (t.parts) h += `<div class="sets">${Object.keys(t.parts).map(k => `<div><span>${esc(t.parts[k])}</span><button type="button" class="tick" data-part="${t.k}:${k}" aria-pressed="${!!val('tp:' + t.k + ':' + k, 0)}" aria-label="${esc(t.parts[k])}, fait">${ico('check')}</button></div>`).join('')}</div>`;
+  if (t.parts) h += `${val('tn:' + t.k, 0) && !Object.keys(t.parts).some(k => val('tp:' + t.k + ':' + k, 0)) ? `<p class="mute">Ta console en compte ${val('tn:' + t.k, 0)}, sans dire lesquel${t.k === 'boxes' ? 's' : 'le' + 's'}. Coche ce que tu as déjà.</p>` : ''}<div class="sets">${Object.keys(t.parts).map(k => { const at = (PLACE[t.k] || {})[k]; return `<div>${at && BY[at] ? `<button type="button" class="see" data-pin="${at}">${ico('pin')}<span>${esc(t.parts[k])}</span></button>` : `<span>${esc(t.parts[k])}</span>`}<button type="button" class="tick" data-part="${t.k}:${k}" aria-pressed="${!!val('tp:' + t.k + ':' + k, 0)}" aria-label="${esc(t.parts[k])}, fait">${ico('check')}</button></div>`; }).join('')}</div>`;
+  if (t.k === 'kenton') h += `<div class="sets">${setsOf('kenton').map(s => { const p = (SETP.kenton[s.s] || []).find(p => !has(p.id)) || SETP.kenton[s.s][0]; return `<div><button type="button" class="see" data-pin="${p.id}">${ico('pin')}<span>${esc(s.s)}</span></button><em>${s.got}/${s.tot}</em></div>`; }).join('')}</div>`;
+  if (t.k === 'deck' && !TD.deck) h += `<div class="sets">${setsOf('card').sort((a, b) => (a.tot - a.got) - (b.tot - b.got)).map(s => `<div><span>${esc(s.s)}</span><em>${s.got}/${s.tot}</em></div>`).join('')}</div>`;
+  { const L = TD[t.k] ? [] : spots(t); if (L.length) h += `<p class="mute">${L.length > 1 ? 'Les ' + L.length + ' lieux possibles restants' : 'Le dernier lieu'}. Touche un nom pour le voir sur la carte.</p><div class="sets">${L.map(p => `<div><button type="button" class="see" data-pin="${p.id}">${ico('pin')}<span>${esc(p.n)}${LABELS.length ? `<small>${esc(where(p).a)}</small>` : ''}</span></button><button type="button" class="tick" data-tick="${p.id}" aria-pressed="false" aria-label="${esc(p.n)}, fait">${ico('check')}</button></div>`).join('')}</div>`; }
   if (t.c === 'h') h += '<p class="mute">Se coche tout seul quand tu avances ton chapitre dans l\'onglet Tracer.</p>';
   else if (!t.m) h += `<p class="mute">${t.k === 'master' ? 'Pêche, chasse, golf, tir, billard, basket, jeu vidéo, course et un exemplaire de chaque type de cascade. La liste du 100 % te les fait presque tous faire.' : 'Avance tout seul avec la liste du 100 %. Coche-le si ta console te l\'a déjà donné.'}</p>`;
   h += `<div class="row helps">${t.m ? helpBtn('t-' + t.k, 'grow') : q && HELP[q.k] ? helpBtn(q.k, 'grow') : ''}${t.help ? `<button type="button" class="btn wide" data-help="${t.help}">${ico('fishing')}Pêche</button>` : ''}</div>`;
   if (pin || t.show) h += `<div class="row"><button type="button" class="btn grow" data-where="${t.k}">Voir sur la carte</button></div>`;
+  if (q && !q.man && q.k !== 'vault' && !TD[t.k] && REQP[q.k]) h += `<div class="row"><button type="button" class="btn grow" data-show="${q.k}">Voir sur la carte</button><button type="button" class="btn grow" data-trace="${q.k}">Tracer</button></div>`;
   return h + '</div>';
 }
 function toggleT(k) {
@@ -835,6 +852,14 @@ addEventListener('resize', () => pos(P, true));
 
 /* ---------- actions ---------- */
 const setConf = (k, v) => setVal('c:' + k, v);
+/* ajout unique, demandé le 28/12/2026 : les trophées relevés sur la console du premier testeur, à l'ouverture suivante.
+   Seule une progression commencée avant cette date les reçoit ; rien n'est effacé, et un trophée décoché ensuite ne revient pas. À retirer après confirmation. */
+function firstDay() {
+  const a = Date.UTC(2026, 11, 27), b = Date.UTC(2026, 11, 28, 0, 55), old = Object.values(S.m).some(v => v[1] > a && v[1] < b) || Object.values(S.f).some(t => Math.abs(t) > a && Math.abs(t) < b);
+  if (!old || val('add1', 0)) return;
+  setVal('add1', 1);
+  applyCode('LEONIDA ch:6 t:fish1,ch1,ch2,ch3,ch4,final,trust,break,family,dwnfall,hijack,snow,andy,billy,tyrone,hot,whip,catch,tank,sneak,vault,blitz,pest,cocktail,capital,bowling,best,actions,dime,treat,spot n:race=7,stunt=15,waink=2,challenge=19,vehicle=100,bills=250000 p:strangers=4,boxes=7');
+}
 /* ajoute à la progression sans jamais rien effacer. Deux formes : la sauvegarde complète, ou le code court
    « LEONIDA ch:6 t:<trophées> n:<compteur>=<nombre> p:<trophée>=<étapes> » relevé sur la console */
 function applyCode(txt) {
@@ -1177,7 +1202,7 @@ pos('mid', true);
   try {
     const [pins, base, roads, code] = await Promise.all([get('pins.json'), get('base.json'), get('roads.json'), fetch('router.js' + VQ).then(r => r.text())]);
     roadsData = roads; index(pins); for (const p of PINS) { p.ll = LL(p.x, p.y); (KC[p.k] = KC[p.k] || []).push(p); }
-    setPlaces(base); initRouter(code); refresh();
+    setPlaces(base); initRouter(code); refresh(); firstDay();
     restoreRoute().then(() => { if (ready && R) fitRoute(); });
     connect();
     try { await initMap(base); } catch (e) { $('load').innerHTML = '<p>La carte ne peut pas s\'afficher sur cet appareil. Le tracé et le suivi marchent quand même.</p>'; map = null; }
