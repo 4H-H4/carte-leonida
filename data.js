@@ -68,11 +68,11 @@ const PRESET = [
   ['Cascades', ['stunt']],
 ];
 // lieux limités à certains chapitres : [premier, dernier]
-const WINDOW = { 'gang-operation-012': [5, 6], 'gang-operation-013': [5, 6], 'gang-operation-014': [5, 6], 'magazine-109': [3, 3], 'collectible-card-081': [1, 1], 'collectible-card-023': [3, 6], 'magazine-008': [1, 3], 'mini-golf-001': [1, 5], 'card-delights-002': [1, 2], 'magazine-040': [1, 1], 'magazine-041': [1, 1], 'meditation-002': [1, 1], 'waink-curiosity-039': [2, 6], 'magazine-056': [1, 3], 'magazine-057': [1, 3], 'magazine-058': [1, 1], 'magazine-116': [5, 6], 'easter-egg-199': [9, 9], 'race-009': [2, 6], 'race-010': [2, 6], 'race-011': [2, 6], 'race-012': [2, 6], 'race-013': [2, 6], 'race-014': [2, 6], 'race-015': [2, 6], 'race-018': [2, 6], 'race-019': [2, 6], 'race-020': [2, 6], 'race-021': [2, 6], 'race-022': [2, 6], 'race-023': [2, 6], 'race-025': [2, 6], 'race-039': [3, 6], 'race-040': [3, 6], 'race-041': [3, 6], 'race-042': [3, 6], 'race-043': [3, 6], 'race-044': [3, 6], 'race-045': [3, 6], 'race-046': [3, 6], 'race-047': [3, 6], 'magazine-045': [1, 1], 'card-vice-city-narcos-030': [3, 6], 'card-vice-city-flamingos-033': [3, 6], 'card-backyard-wrestling-025': [3, 6] };
+const WINDOW = { 'magazine-026': [1, 1], 'magazine-027': [1, 1], 'book-swap-009': [2, 2], 'magazine-169': [5, 5], 'magazine-128': [5, 6], 'magazine-130': [4, 6], 'gang-operation-012': [5, 6], 'gang-operation-013': [5, 6], 'gang-operation-014': [5, 6], 'magazine-109': [3, 3], 'collectible-card-081': [1, 1], 'collectible-card-023': [3, 6], 'magazine-008': [1, 3], 'mini-golf-001': [1, 5], 'card-delights-002': [1, 2], 'magazine-040': [1, 1], 'magazine-041': [1, 1], 'meditation-002': [1, 1], 'waink-curiosity-039': [2, 6], 'magazine-056': [1, 3], 'magazine-057': [1, 3], 'magazine-058': [1, 1], 'magazine-116': [5, 6], 'easter-egg-199': [9, 9], 'race-009': [2, 6], 'race-010': [2, 6], 'race-011': [2, 6], 'race-012': [2, 6], 'race-013': [2, 6], 'race-014': [2, 6], 'race-015': [2, 6], 'race-018': [2, 6], 'race-019': [2, 6], 'race-020': [2, 6], 'race-021': [2, 6], 'race-022': [2, 6], 'race-023': [2, 6], 'race-025': [2, 6], 'race-039': [3, 6], 'race-040': [3, 6], 'race-041': [3, 6], 'race-042': [3, 6], 'race-043': [3, 6], 'race-044': [3, 6], 'race-045': [3, 6], 'race-046': [3, 6], 'race-047': [3, 6], 'magazine-045': [1, 1], 'card-vice-city-narcos-030': [3, 6], 'card-vice-city-flamingos-033': [3, 6], 'card-backyard-wrestling-025': [3, 6] };
 // lieux qui demandent autre chose que d'y aller : jamais mis dans un trajet, l'explication est dans la fiche
 const COND = {
   'luxury-watch-046': 'Attends d\'avoir rencontré Gene, l\'homme nu d\'Ocean Beach.',
-  'luxury-watch-043': 'Avec Lucia seulement, et quand le chien est sur la plage. Va voir quand tu passes à côté.',
+  'luxury-watch-043': 'Le matin, seul, plutôt avec Lucia, et quand le chien est sur la plage. Va voir quand tu passes à côté.',
   'luxury-watch-050': 'Seulement quand le joueur de VR est chez lui. Tente ta chance quand tu passes à côté.',
   'card-americas-next-top-hooker-037': 'La maison ne s\'ouvre qu\'après plusieurs visites, d\'après des joueurs.',
   'card-vice-city-club-de-futbol-023': 'La cabane ne s\'ouvre qu\'après l\'énigme des deux e-mails, expliquée ci-dessous.',
@@ -101,3 +101,15 @@ const ACCESS = {
   'meditation-009': { t: 'Longe la plage à pied jusqu\'aux rochers qui avancent dans l\'eau. Cherche la lanterne et les pierres empilées.' },
   'meditation-010': { t: 'En quad ou en tout-terrain. Au sommet, dans le cercle de pierres.' },
 };
+// équipement de plongée : lieux donnés par au moins deux sources (ou plusieurs relevés au même quai). [x, y, lieu, où regarder]
+const TANK = [
+  [14376, 22111, 'Bateau de Kenton, à Key Lento', 'Bouteilles jaunes à l\'arrière du bateau, ou sur le quai.'],
+  [9805, 13236, 'Quai de Port Gellhorn', 'Quai en bois derrière la station-service, entre les caisses et le diable rouge.'],
+  [8976, 15592, 'Quai au nord-ouest de Capri', 'Sur le quai le plus au nord-ouest.'],
+  [11224, 19750, 'Marina de Watson Bay', 'Au milieu du quai.'],
+  [10124, 22840, 'Quai de Southwind', 'Vers le bout du quai, près de la bouée de sauvetage.'],
+  [13656, 8233, 'Quai de la Monroe River', 'Au sud de Hyde Island, près de l\'hélistation et de la rampe à bateaux.'],
+  [17790, 16612, 'Quai de Vice Beach', 'Au bout du quai. Les quais voisins en ont souvent aussi.'],
+];
+// assez près de la surface pour une seule respiration : pas besoin de bouteille
+const BREATH = ['easter-egg-015', 'easter-egg-022', 'easter-egg-023', 'underwater-001', 'underwater-002', 'underwater-007', 'underwater-009', 'underwater-010', 'underwater-015', 'underwater-016', 'underwater-019', 'underwater-022', 'underwater-023'];
