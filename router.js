@@ -22,7 +22,7 @@
       if (!grid.has(k)) grid.set(k, []);
       grid.get(k).push(i);
     }
-    G = { N, xy: r.n, e: r.e, off: deg, to, w, ed, grid, C, dist: new Float64Array(N), prev: new Int32Array(N), pe: new Int32Array(N) };
+    sol = null; G = { formes: r.formes, N, xy: r.n, e: r.e, off: deg, to, w, ed, grid, C, dist: new Float64Array(N), prev: new Int32Array(N), pe: new Int32Array(N) };
   }
 
   function nearest(x, y) {
@@ -84,7 +84,30 @@
   const euclid = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
   /* couper à pied, seulement sur de courtes distances et sans contourner un accès imposé ; ou faute de route */
-  const walk = (a, b, road) => { const e = euclid(a, b); return e < (a.acc || b.acc ? 60 : 250) || !isFinite(road) ? e / FOOT : Infinity; };
+  const walk = (a, b, road) => { const e = euclid(a, b); return !isFinite(road) || e < (a.acc || b.acc ? 60 : 250) && libre(a, b, e) ? e / FOOT : Infinity; };
+  /* sol à 4 m près : 0 eau, 1 terre, 2 bâtiment. Dressé au premier besoin, d'après les formes de la carte */
+  const PX = 6144, PY = 7168, PW = 3584, PH = 4608; let sol = null;
+  function remplir(rings, k, v) {
+    let y0 = Infinity, y1 = -Infinity; const E = [];
+    for (const r of rings) for (let i = 0, n = r.length; i < n; i += 2) {
+      const j = (i + 2) % n; let xa = (r[i] * k - PX) / 4, ya = (r[i + 1] * k - PY) / 4, xb = (r[j] * k - PX) / 4, yb = (r[j + 1] * k - PY) / 4;
+      if (ya > yb) [xa, ya, xb, yb] = [xb, yb, xa, ya]; if (ya < y0) y0 = ya; if (yb > y1) y1 = yb; if (ya !== yb) E.push([ya, yb, xa, (xb - xa) / (yb - ya)]);
+    }
+    E.sort((p, q) => p[0] - q[0]); let act = [], e = 0;
+    for (let y = Math.max(0, Math.ceil(y0 - .5)); y < PH && y + .5 < y1; y++) {
+      const c = y + .5; while (e < E.length && E[e][0] <= c) act.push(E[e++]); act = act.filter(q => q[1] > c);
+      const X = act.map(q => q[2] + (c - q[0]) * q[3]).sort((p, q) => p - q);
+      for (let i = 0; i + 1 < X.length; i += 2) { const a = Math.max(0, Math.ceil(X[i] - .5)), b = Math.min(PW - 1, Math.ceil(X[i + 1] - .5) - 1); if (b >= a) sol.fill(v, y * PW + a, y * PW + b + 1); }
+    }
+  }
+  /* à pied en ligne droite : ni au travers d'un bâtiment, ni à la nage. Les abords des deux bouts ne comptent pas */
+  function libre(a, b, e) {
+    if (!G.formes || e < 16) return true;
+    if (!sol) { sol = new Uint8Array(PW * PH); for (const p of G.formes.land) remplir(p, 2, 1); for (const p of G.formes.building) if (p[0] > 0) remplir(p.slice(1), 1, 2); }
+    let mur = 0, eau = 0;
+    for (let t = 8; t < e - 8; t += 3) { const v = sol[Math.floor((a.y + (b.y - a.y) * t / e - PY) / 4) * PW + Math.floor((a.x + (b.x - a.x) * t / e - PX) / 4)]; if (v === 2) mur++; else if (!v) eau++; if (mur > 2 || eau > 4) return false; }
+    return true;
+  }
   function matrix(P, air, tick) {
     const n = P.length, M = new Float32Array(n * n);
     if (air) {

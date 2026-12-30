@@ -36,7 +36,7 @@ const TROPHY = [
   { k: 'vault', c: 'l', g: 2, n: 'Plafond de retrait', en: 'Maximum Withdrawal', d: 'Vider 5 chambres fortes et s\'enfuir.', q: { vault: 5 } },
   { k: 'last', c: 'l', g: 3, n: 'Une dernière chose', en: 'One Last Thing', d: 'Terminer 50 défis.', q: { challenge: 50 } },
   { k: 'whip', c: 'l', g: 3, n: 'Ça roule', en: 'Whip It Good', d: 'Découvrir 100 véhicules.', q: { vehicle: 100 } },
-  { k: 'topfun', c: 'l', g: 3, n: 'Top Fun', en: 'Top Fun', d: 'Gagner une course de drones à chaque lieu.', q: { drone: 42 } },
+  { k: 'topfun', c: 'l', g: 3, n: 'Top Fun', en: 'Top Fun', d: 'Gagner une course de drones à chaque lieu.', q: { van: 14 }, of: 'drone' },
   { k: 'cash', c: 'l', g: 3, n: 'L\'argent, pas la reconnaissance', en: 'Earn Cash, Not Kudos', d: 'Gagner 20 courses différentes.', q: { race: 20 } },
   { k: 'pest', c: 'l', g: 3, n: 'Lutte contre les nuisibles', en: 'Pest Control', d: 'Voler une opération de chaque gang.', q: { gang: 39 } },
   { k: 'dime', c: 'l', g: 3, n: 'Pas de petit profit', en: 'Dime on the Dollar', d: 'Blanchir 250 000 $ de billets marqués.', q: { bills: 250000 } },

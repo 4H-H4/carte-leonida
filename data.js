@@ -79,6 +79,8 @@ const COND = {
   'basketball-039': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
 };
 // courses d'un même départ, dans l'ordre où elles s'ouvrent
+// drones : 14 lieux, trois courses dans l'ordre du jeu ; temps à battre des deux premières (la troisième, il suffit de la finir)
+const VANS = [['Hamlet', '040 041 042', '1:31 1:26'], ['Watson Bay', '039 038 037', '1:27 1:34'], ['Capri', '030 029 028', '1:50 1:51'], ['Buckskin Swamp', '024 023 022', '1:24 1:40'], ['Balsero', '027 026 025', '1:29 1:27'], ['Centre-ville', '033 032 031', '1:47 2:01'], ['Dalton Island', '036 035 034', '1:53 1:16'], ['Vice Beach', '021 020 019', '1:30 1:41'], ['Waning Sands', '015 014 013', '1:39 1:57'], ['Ambrosia', '018 017 016', '2:03 2:02'], ['Port Gellhorn', '012 011 010', '1:28 1:12'], ['Draper Island', '009 008 007', '1:49 1:44'], ['Moreau Sawmill', '001 002 003', '1:03 1:21'], ['Millport', '006 005 004', '1:31 2:08']].map(v => [v[0], v[1].split(' '), v[2].split(' ')]);
 const RACES = [['048', '049'], ['004', '005'], ['007', '006'], ['003', '002'], ['039', '040'], ['042', '041'], ['045', '044', '043'], ['047', '046'], ['052', '053'], ['016', '017'], ['023', '022', '021', '020', '019', '018'], ['011', '012'], ['031', '030', '029', '028', '027'], ['034', '033', '032'], ['038', '037', '035']];
 // Gellhorn : les séries suivantes arrivent par SMS, un autre jour. [courses, à finir avant, phrase]
 const STAGE = [[['055', '034', '033', '032'], ['031', '030', '029', '028', '027'], 'S\'ouvre par SMS, après la présentation et les quatre premières courses du Gellhorn Raceway.'], [['038', '037', '035'], ['034', '033', '032'], 'S\'ouvre par SMS, après les courses de superbikes du Gellhorn Raceway.']];
