@@ -543,7 +543,21 @@ function same() {
 const hereOf = id => { const i = R ? R.ids.indexOf(id) : -1; if (i < 0) return [id]; const h = same().h; return visit(R.ids.filter((x, j) => h[j] === h[i])); };
 /* ordre de visite d'un lieu : du bas vers le haut */
 const floorOf = p => /^[^.]*(cave|sous-sol)/i.test(p.d) ? -1 : /sur le toit|dernier étage|tout en haut|penthouse/i.test(p.d) ? 3 : /deuxième étage|2e étage/i.test(p.d) ? 2 : /étage|mezzanine|grenier/i.test(p.d) && !/rez-de-chaussée/i.test(p.d) ? 1 : 0;
-const visit = H => H.slice().sort((a, b) => floorOf(BY[a]) - floorOf(BY[b]));
+/* ordre de marche dans un arrêt groupé : le plus court depuis l'arrivée ; changer d'étage compte comme 25 m */
+let visitK = '', visitM = {};
+const hop = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) + 25 * Math.abs(floorOf(a) - floorOf(b));
+function visit(H) {
+  if (H.length < 2) return H.slice(); const k0 = R ? R.ids : ''; if (k0 !== visitK) { visitK = k0; visitM = {}; }
+  const K = H.slice().sort().join(); if (visitM[K]) return visitM[K].slice();
+  const i = R ? R.ids.findIndex(x => H.includes(x)) : -1, q = i > 0 ? BY[R.ids[i - 1]] : R ? { x: R.start[0], y: R.start[1] } : BY[H[0]], P = H.map(x => BY[x]), n = P.length;
+  /* on entre par le bas : le premier point est au niveau de la rue ; l'approche pèse peu, la marche sur place compte */
+  const first = P.map(p => Math.min(Math.hypot(p.x - q.x, p.y - q.y), 1e5) * .2 + 25 * Math.abs(floorOf(p))); let best = null;
+  if (n <= 8) { let bd = 1e9; const go = (o, u, d) => { if (d >= bd) return; if (o.length === n) { bd = d; best = o; return; } for (let j = 0; j < n; j++) if (!(u >> j & 1)) go([...o, j], u | 1 << j, d + (o.length ? hop(P[o[o.length - 1]], P[j]) : first[j])); }; go([], 0, 0); }
+  else { best = [first.indexOf(Math.min(...first))]; while (best.length < n) { let b = -1, bd = 1e9; for (let j = 0; j < n; j++) if (!best.includes(j)) { const d = hop(P[best[best.length - 1]], P[j]); if (d < bd) { bd = d; b = j; } } best.push(b); } }
+  return (visitM[K] = best.map(j => H[j])).slice();
+}
+/* du point précédent à celui-ci, en deux mots */
+const step2 = (a, b) => { const d = Math.hypot(a.x - b.x, a.y - b.y), f = floorOf(b) - floorOf(a); return f ? f > 0 ? 'plus haut' : 'plus bas' : d < 6 ? 'à côté' : Math.round(d) + '\u00a0m'; };
 const SHORT = { card: 'Carte', watch: 'Montre', magazine: 'Magazine', waink: 'Scan WAiNK', flamingo: 'Flamant', underwater: 'Sous l\'eau', playlist: 'Affiche', store: 'Braquage', smash: 'Bijouterie', bookswap: 'Livres', hoop: 'Panier', knife: 'Couteau', gang: 'Gang' };
 const hereLeft = id => hereOf(id).filter(i => !doneStop(i));
 
@@ -968,7 +982,7 @@ ${lockOf(p) ? `<p class="lock">${ico('lock')}<span>${esc(lockOf(p))}</span></p>`
 <div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${full(p.id) ? '' : 'hot'}" ${H.length > 1 ? 'data-here' : 'data-tick'}="${p.id}" data-all="1">${H.every(full) ? 'Marquer non fait' : H.length > 1 || leftOf(p.id).length > 1 ? 'Tout est fait' : 'Fait'}</button>`}${full(p.id) ? '' : `<button type="button" class="btn" data-find="${p.id}">${ico('aim')}Trouver le point</button>`}${R && nextI() >= 0 && H.includes(R.ids[nextI()]) ? `<button type="button" class="btn" data-skip="${p.id}">${ico('skip')}Passer</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpsOf(H)}${isRep(p.k) || !map ? '' : `<button type="button" class="btn" data-see="${p.id}">${ico('image')}Voir le lieu</button>`}</div>`;
 }
 /* objectifs réunis au même endroit, à cocher un par un ou d'un coup */
-const hereList = (H, sh) => `<div class="races">${H.map(id => { const p = BY[id]; return `<button type="button" data-one="${id}" aria-pressed="${has(id)}"><i class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</i><span><b>${esc(sh && SHORT[p.k] || nom(p))}</b><small>${esc((sh ? hint(p) : p.d) || (sh && SHORT[p.k] ? nom(p) : KIND[p.k][0]))}</small></span>${ico('check')}</button>`; }).join('')}</div>`;
+const hereList = (H, sh) => `<div class="races">${H.map((id, i) => { const p = BY[id]; return `<button type="button" data-one="${id}" aria-pressed="${has(id)}"><i class="dot" data-n="${i + 1}" style="background:${KIND[p.k][1]}">${ico(p.k)}</i><span><b>${esc(sh && SHORT[p.k] || nom(p))}${i ? `<em>${step2(BY[H[i - 1]], p)}</em>` : ''}</b><small>${esc((sh ? hint(p) : p.d) || (sh && SHORT[p.k] ? nom(p) : KIND[p.k][0]))}</small></span>${ico('check')}</button>`; }).join('')}</div>`;
 function tickHere(id, one) {
   const H = hereOf(id), on = one ? !has(id) : !H.every(full), L = (one ? [id] : H).filter(x => has(x) !== on), last = on && H.every(x => has(x) || L.includes(x)), was = nextI();
   if (last && one) return toggle(id);
