@@ -610,6 +610,7 @@ function drawTrack() {
   const fold = (c, t, p) => { const L = TROPHY.filter(t => c === 'ok' ? TD[t.k] : !TD[t.k] && wayOf(t) === c); return L.length ? `<details class="tg" id="tg-${c}"${tOpen[c] ? ' open' : ''}><summary><span>${t}</span><em>${L.length}</em></summary>${p ? `<p class="mute">${p}</p>` : ''}${L.map(tRow).join('')}</details>` : ''; };
   el.innerHTML = `<div class="big100"><b>${TN}</b><span class="mute">${TN < 2 ? 'trophée' : 'trophées'} sur ${ALL}, platine compris</span></div><div class="bar"><i style="width:${TN / ALL * 100}%"></i></div>
 <button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button><p class="mute" id="plat55" style="margin:0 0 12px">${TN === ALL ? 'Platine « C\'est le prix de Vice City ! » obtenu, bravo !' : 'Le 55e est le platine, « C\'est le prix de Vice City ! ». Il se coche seul après les 54 autres.'}</p>` +
+    (reached().length ? `<div class="reach"><h3>${reached().length > 1 ? 'Défis sûrement réussis' : 'Défi sûrement réussi'}</h3><p class="mute">D'après tes coches. Vérifie dans Progression, Défis, puis coche.</p>${reached().map(dfRow).join('')}</div>` : '') +
     WAY.map(w => fold(...w)).join('') +
     `<h2 style="margin-top:26px">Liste du 100 %</h2><div class="big100 sm"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
 <p class="mute" style="margin-top:10px">Le platine la demande en entier, avec le trophée « Une longue route ». Total calculé au prorata, le jeu peut arrondir autrement.</p>` +
@@ -626,9 +627,12 @@ const helpKey = k => typeof HELP[k] === 'string' ? HELP[k] : HELP[k] ? k : '';
 const helpOf = p => p.k === 'magazine' && p.r === 'style' ? 'stylemag' : p.k === 'trophy' || p.k === 'randy' || p.k === 'kittylab' || p.k === 'stranger' ? 't-' + trophyOf(p) : p.k in KIND && KIND[p.k][2] !== 'Hors platine' && helpKey(p.k) || helpKey(p.r);
 const helpBtn = (k, t, n, at) => k ? `<button type="button" class="btn${t === 'grow' ? ' wide' : ''}" data-help="${k}"${at ? ` data-at="${at}"` : ''}>${ico('help')}${n || 'Comment faire'}</button>` : '';
 /* plusieurs objectifs au même endroit : une aide par activité, à son nom */
-const helpsOf = H => { const K = [...new Set(H.map(i => helpOf(BY[i])))].filter(Boolean); return K.map(k => helpBtn(k, '', K.length > 1 ? esc(helpT(k)) : '', H.filter(i => FIND[BY[i].k] && BY[i].d && helpOf(BY[i]) === k).join(' '))).join(''); };
+const known = k => BASIC.includes(k) && ((RQ[k] ? CNT[k] >= 3 : 0) || PINS.filter(p => helpOf(p) === k && has(p.id)).length >= 3);
+const helpsOf = H => { const K = [...new Set(H.map(i => helpOf(BY[i])))].filter(k => k && !known(k)); return K.map(k => helpBtn(k, '', K.length > 1 ? esc(helpT(k)) : '', H.filter(i => FIND[BY[i].k] && BY[i].d && helpOf(BY[i]) === k).join(' '))).join(''); };
 /* une ligne de défi, avec sa coche : la même dans Suivi et dans les fiches */
 const dfRow = d => `<div class="df"><span><b>${esc(d[1])}</b><small>${esc(d[2])}${d[3] ? ' <i>Difficile, à laisser pour la fin.</i>' : ''}</small></span><button type="button" class="tick" data-df="${d[0]}" aria-pressed="${!!val('df:' + d[0], 0)}" aria-label="${esc(d[1])}, réussi">${ico('check')}</button></div>`;
+/* défis que tes coches suffisent sans doute à valider : à confirmer dans le jeu */
+const reached = () => DF.filter(d => REACH[d[0]] && REACH[d[0]](CNT) && !val('df:' + d[0], 0));
 const helpT = k => HELP[k].t || RQ[k].t;
 /* petits objets à trouver : le chemin de celui-ci passe avant la méthode générale */
 const FIND = { card: 1, magazine: 1, watch: 1, waink: 1, flamingo: 1, underwater: 1, playlist: 1 };
@@ -643,7 +647,9 @@ function openHelp(k, back, at) {
     const row = x => `<button type="button" class="hit" data-help="${x}" data-back="1"><span class="grow"><b>${esc(helpT(x))}</b></span>${ico('next')}</button>`;
     d.innerHTML = `<div class="in">${head('Méthodes et astuces')}<div class="scroll"><h3>Trophées à faire en plus</h3>${TROPHY.filter(t => t.c === 'x').map(t => row('t-' + t.k)).join('')}${[...new Set(REQ.map(q => q.c))].map(c => `<h3>${c}</h3>` + REQ.filter(q => q.c === c && HELP[q.k]).map(q => row(q.k)).join('') + (c === 'Activités' ? EXTRA.map(row).join('') : '')).join('')}</div></div>`;
   } else {
-    d.innerHTML = `<div class="in">${head(helpT(k))}<div class="scroll">${at ? at.split(' ').map((i, n, L) => `<h3>${L.length > 1 ? esc(BY[i].n) : 'Où la trouver'.replace('la', /^(card|watch|playlist)$/.test(BY[i].k) ? 'la' : 'le')}</h3><p>${esc(BY[i].d)}</p>`).join('') : ''}${ul('Pour débloquer', h.u, 'ul')}${h.g ? `<h3>Pour le platine</h3><p>${esc(h.g)}</p>` : ''}${ul('Méthode', h.m, 'ol')}${h.c ? `<h3>Commandes</h3><table><thead><tr><th>Action</th><th>PS5</th><th>Xbox</th></tr></thead><tbody>${h.c.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table>` : ''}${ul('Astuces', h.a, 'ul')}${HELPDEF[k] ? `<h3>Défis en plus</h3><p class="mute">Facultatifs ici. Ils comptent parmi les 50 défis du trophée « Une dernière chose ». Coche ceux que tu as réussis.</p>${DF.filter(d => HELPDEF[k].includes(d[0])).sort((a, b) => HELPDEF[k].indexOf(a[0]) - HELPDEF[k].indexOf(b[0])).map(dfRow).join('')}` : ''}</div></div>`;
+    const S0 = h.s || h.m, more = [['Pas à pas', h.s && h.m, 'ol'], [h.s && h.m ? 'Astuces' : '', h.a, 'ul']], pad = conf('pad', 'ps') === 'xb' ? 2 : 1, D = HELPDEF[k] ? DF.filter(d => HELPDEF[k].includes(d[0])).sort((a, b) => HELPDEF[k].indexOf(a[0]) - HELPDEF[k].indexOf(b[0])) : [];
+    const li = (a, tag) => `<${tag}>${a.map(x => `<li>${esc(x)}</li>`).join('')}</${tag}>`, det = more.map(x => x[1] && x[1].length ? (x[0] ? `<h3>${x[0]}</h3>` : '') + li(x[1], x[2]) : '').join('');
+    d.innerHTML = `<div class="in">${head(helpT(k))}<div class="scroll">${at ? at.split(' ').map((i, n, L) => `<h3>${L.length > 1 ? esc(BY[i].n) : 'Où la trouver'.replace('la', /^(card|watch|playlist)$/.test(BY[i].k) ? 'la' : 'le')}</h3><p>${esc(BY[i].d)}</p>`).join('') : ''}${ul('Pour débloquer', h.u, 'ul')}<h3>${h.s ? 'Pour que ça compte' : 'Méthode'}</h3>${li(S0, h.s ? 'ul' : 'ol')}${h.b ? `<h3>En bonus</h3>${li(h.b, 'ul')}` : ''}${h.c ? `<div class="pad"><h3>Touches</h3><div class="seg" data-c="pad">${[['ps', 'PS5'], ['xb', 'Xbox']].map((o, i) => `<button type="button" data-v="${o[0]}" data-pad="${k}${at ? '|' + at : ''}" aria-pressed="${i + 1 === pad}">${o[1]}</button>`).join('')}</div></div><table><tbody>${h.c.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[pad])}</td></tr>`).join('')}</tbody></table>` : ''}${D.length ? `<h3>${D.length > 1 ? 'Défis à faire en même temps' : 'Défi à faire en même temps'}</h3>${D.map(dfRow).join('')}` : ''}${det ? `<details class="plus"><summary>En savoir plus</summary>${det}</details>` : ''}</div></div>`;
   }
   d.hidden = false; $('helpT').focus({ preventScroll: true });
 }
@@ -1244,6 +1250,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.t) return go(d.t);
   if (d.help) return d.help === '*' ? openHelp('') : openHelp(d.help, d.back, d.at);
+  if (d.pad) { setConf('pad', d.v); const [k, at] = d.pad.split('|'); return openHelp(k, helpList, at); }
   if (d.duo) return toggleDuo(d.duo);
   if (d.ask) return ask(d.ask, true);
   if (d.ans) { const [k, v] = d.ans.split(':'); closeHelp(); setVal(k === 'ch' ? 'ch' : 'med1', v); refresh(); return askGo ? makeRoute() : k === 'med' ? toast(v === 'non' ? 'Commence par « Apprendre à méditer ensemble » : il est maintenant sur la carte.' : 'C\'est noté. Place-toi à l\'endroit exact décrit sur la fiche.') : undefined; }
