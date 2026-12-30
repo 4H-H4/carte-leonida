@@ -151,6 +151,19 @@ const DF = Object.values(DEFIS).flat(), dfN = () => DF.filter(d => val('df:' + d
 const count = q => q.k === 'challenge' ? Math.max(dfN(), Math.min(max(q), +val('x:challenge', 0) || 0)) : Math.max(0, Math.min(q.money ? 1e9 : max(q), auto(q) + (q.story ? 0 : +val('x:' + q.k, 0) || 0)));
 const setCount = (q, n) => q.k === 'challenge' ? setVal('x:challenge', Math.max(0, Math.min(max(q), n))) : setVal('x:' + q.k, Math.max(0, Math.min(q.money ? 1e9 : max(q), n)) - auto(q));
 let CNT = {}, TOTAL = 0;
+/* faits sans la carte : le compteur du jeu dépasse les lieux cochés. « Déjà fait » coche le lieu sans rien ajouter au total */
+const extra = id => { const p = BY[id], q = p && RQ[p.r]; return !!q && !has(id) && !isDuo(p) && !q.story && !q.man && !q.sets && !q.from && q.k !== 'challenge' && +val('x:' + q.k, 0) > 0; };
+function already(L) {
+  const old = {}; let ids = [];
+  for (const i of L) for (const id of leftOf(i)) if (extra(id)) { const k = BY[id].r, n = count(RQ[k]); if (!(k in old)) old[k] = +val('x:' + k, 0); setFound(id, true); setCount(RQ[k], n); if (val('sk:' + id, 0)) setVal('sk:' + id, 0); ids.push(id); }
+  if (!ids.length) return; lastTick = 0; // aucune durée apprise
+  toast('Déjà fait, total inchangé', () => { for (const id of ids) setFound(id, false); for (const k in old) setVal('x:' + k, old[k]); refresh(); });
+}
+/* un trophée obtenu prouve son compteur (100 scans, 5 chambres fortes) ; les trophées dont la règle ne donne pas un nombre exact sont laissés */
+function prove(t) {
+  if (!t.q || t.k === 'pest' || t.k === 'fair') return;
+  for (const k in t.q) if (RQ[k] && count(RQ[k]) < t.q[k]) { setVal('pv:' + t.k, [k, +val('x:' + k, 0)]); setCount(RQ[k], t.q[k]); }
+}
 function compute() {
   GF = {}; for (const p of PINS) if (p.g && has(p.id)) GF[p.g] = 1;
   TOTAL = 0;
@@ -377,15 +390,21 @@ function tidy(ids, C, Q) {
 function dives(ids, s) {
   ids = ids.slice(); const W = ids.filter(i => wet(BY[i])); if (W.length < 2) return ids;
   const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const cost = L => { let c = 0, a = s; for (let i = 0; i < L.length; i++) { const p = BY[L[i]]; if (wet(p) && tankStop(L, i)) { const g = tankNear(p, a), o = { x: g[0], y: g[1] }; c += D(a, o) + D(o, p) + 300; } else c += D(a, p); a = p; } return c; };
-  let best = cost(ids);
+  /* coût mesuré par morceaux : seul ce qui change autour du déplacement est recalculé (dix secondes d'attente en moins sur un long trajet) */
+  const I = {}; for (const i of ids) { const p = BY[i]; I[i] = { p, w: wet(p), d: deep(p) }; }
+  const step = (o, a, t) => { const p = o.p; if (o.d && !t) { const g = tankNear(p, a), b = { x: g[0], y: g[1] }; return D(a, b) + D(b, p) + 300; } return D(a, p); };
+  /* C[i] : coût avant l'arrêt i ; T[i] : bouteille déjà prise dans la sortie en cours */
+  const sum = L => { const n = L.length, C = new Float64Array(n + 1), T = new Uint8Array(n + 1); let a = s; for (let i = 0; i < n; i++) { const o = I[L[i]]; C[i + 1] = C[i] + step(o, a, T[i]); T[i + 1] = o.w && (T[i] || o.d) ? 1 : 0; a = o.p; } return { C, T }; };
+  const put = (L, K, at, r) => { let c = K.C[at], t = K.T[at], a = at ? I[L[at - 1]].p : s; for (const x of r) { const o = I[x]; c += step(o, a, t); t = o.w && (t || o.d) ? 1 : 0; a = o.p; }
+    for (let i = at; i < L.length; i++) { const o = I[L[i]]; c += step(o, a, t); t = o.w && (t || o.d) ? 1 : 0; a = o.p; if (t === K.T[i + 1]) return c + K.C[L.length] - K.C[i + 1]; } return c; };
+  let best = sum(ids).C[ids.length];
   for (let turn = 0, go = 1; go && turn < 4; turn++) {
     go = 0;
     for (const w of W) for (const len of [1, 2, 4]) {
-      const i = ids.indexOf(w), run = ids.slice(i, i + len); if (run.length < len || !run.every(x => wet(BY[x]))) continue;
-      const rest = ids.filter(x => !run.includes(x)); let top = null;
-      for (const o of W) { if (run.includes(o)) continue; const k = rest.indexOf(o); for (const at of [k, k + 1]) for (const r of len > 1 ? [run, run.slice().reverse()] : [run]) { const L = [...rest.slice(0, at), ...r, ...rest.slice(at)], c = cost(L); if (c < best - 1) { best = c; top = L; } } }
-      if (top) { ids = top; go = 1; }
+      const i = ids.indexOf(w), run = ids.slice(i, i + len); if (run.length < len || !run.every(x => I[x].w)) continue;
+      const rest = ids.filter(x => !run.includes(x)), K = sum(rest); let top = null;
+      for (const o of W) { if (run.includes(o)) continue; const k = rest.indexOf(o); for (const at of [k, k + 1]) for (const r of len > 1 ? [run, run.slice().reverse()] : [run]) { const c = put(rest, K, at, r); if (c < best - 1) { best = c; top = [at, r]; } } }
+      if (top) { ids = [...rest.slice(0, top[0]), ...top[1], ...rest.slice(top[0])]; go = 1; }
     }
   }
   return ids;
@@ -470,24 +489,27 @@ async function legsOf(ids, mode, start, at) {
 }
 /* réordonne ce qui reste au plus court : depuis le dernier arrêt fait, ou depuis le point from. Garde exactement les mêmes arrêts */
 let lateR = false;
-async function reorder(from, back) {
+/* keep : arrêt déjà montré au joueur, il reste le prochain quoi qu'il arrive */
+async function reorder(from, back, keep) {
   if (!R || !roadsData) return;
   const cur = R, tok = ++routeN, by = i => S.f[i] || 0;
-  const done = cur.ids.filter(full).sort((a, b) => by(a) - by(b)), left = cur.ids.filter(i => !doneStop(i)), off = cur.ids.filter(i => cur.skip[i] && !full(i));
-  if (!left.length) return;
-  const last = BY[done[done.length - 1]], p = from || last || { x: cur.start[0], y: cur.start[1] };
+  const done = cur.ids.filter(full).sort((a, b) => by(a) - by(b)), off = cur.ids.filter(i => cur.skip[i] && !full(i));
+  if (medMissed() && keep !== LEARN && cur.ids.includes(LEARN) && !doneStop(LEARN) || keep === LAST) keep = null;
+  const left = cur.ids.filter(i => !doneStop(i) && i !== keep), K = keep ? [keep] : [];
+  if (!left.length && !keep) return;
+  const last = BY[keep || done[done.length - 1]], p = from || last || { x: cur.start[0], y: cur.start[1] };
   const Q = {}, C = left.map((id, i) => { Q['r' + i] = 1; const o = BY[id]; return { id, x: o.x, y: o.y, acc: accOf(o), s: 0, v: 1, q: 'r' + i, w: 1, g: '', wet: wet(o) }; });
   lateR = true; lastOf(C); { const c = C.find(c => c.late); if (c) c.need = c.need.filter(i => left.includes(i)); if (c && !c.need.length) delete c.late; }
   const f = medMissed() ? C.findIndex(c => c.id === LEARN) : -1, F = f < 0 ? null : C.splice(f, 1)[0];
   try {
-    const o = await solve({ start: F ? [F.x, F.y] : [p.x, p.y], mode: cur.mode, cand: C, quotas: Q, budget: 0, quick: 1 });
+    const o = !left.length ? { ids: [] } : await solve({ start: F ? [F.x, F.y] : [p.x, p.y], mode: cur.mode, cand: C, quotas: Q, budget: 0, quick: 1 });
     if (F) o.ids.unshift(F.id);
     if (tok !== routeN || R !== cur) return;
-    const ids = [...done, ...o.ids, ...left.filter(i => !o.ids.includes(i)), ...off], at = from ? [done.length, from.x, from.y, from.n] : null, legs = await legsOf(ids, cur.mode, cur.start, at);
+    const ids = [...done, ...K, ...o.ids, ...left.filter(i => !o.ids.includes(i)), ...off], at = from ? [done.length, from.x, from.y, from.n] : null, legs = await legsOf(ids, cur.mode, cur.start, at);
     if (tok !== routeN || R !== cur) return;
     R = { ...cur, ids, legs, at }; lateR = false; saveRoute(); refresh();
-    const n = nextI(); if (n >= 0 && map && ready && !wide()) focusLeg(n);
-    if (back) toast(from ? 'Suite recalculée depuis ' + from.n : 'Suite recalculée depuis ta position', () => { R = cur; back(); saveRoute(); refresh(); });
+    const n = nextI(); if (n >= 0 && map && ready && !wide() && !FP) focusLeg(n);
+    if (back) toast(from ? 'Suite recalculée depuis ' + from.n : keep ? 'Arrêt passé' : 'Suite recalculée depuis ta position', () => { R = cur; back(); saveRoute(); refresh(); });
   } catch (e) { if (tok === routeN) toast('La suite n\'a pas pu être recalculée. Touche « Repartir d\'ici ».'); }
 }
 /* un arrêt fait alors qu'un arrêt d'avant attend encore : l'ordre restant n'est plus le bon */
@@ -540,9 +562,10 @@ function same() {
   if (HERE.k === R.ids) return HERE;
   const h = [], num = [], solo = p => GRP[p.id] || isDuo(p); let c = 0;
   R.ids.forEach((id, i) => { const p = BY[id], j = i ? h[i - 1] : 0, q = BY[R.ids[j]]; h[i] = i && !solo(p) && !solo(q) && i - j < 6 && Math.hypot(p.x - q.x, p.y - q.y) <= 30 ? j : i; if (h[i] === i) c++; num[i] = c; });
-  return HERE = { k: R.ids, h, num };
+  const at = {}, g = {}; R.ids.forEach((id, i) => { at[id] = i; (g[h[i]] = g[h[i]] || []).push(id); });
+  return HERE = { k: R.ids, h, num, at, g };
 }
-const hereOf = id => { const i = R ? R.ids.indexOf(id) : -1; if (i < 0) return [id]; const h = same().h; return visit(R.ids.filter((x, j) => h[j] === h[i])); };
+const hereOf = id => { if (!R) return [id]; const S = same(), i = S.at[id]; return i === undefined ? [id] : visit(S.g[S.h[i]]); };
 /* ordre de visite d'un lieu : du bas vers le haut */
 const floorOf = p => /^[^.]*(cave|sous-sol)/i.test(p.d) ? -1 : /sur le toit|dernier étage|tout en haut|penthouse/i.test(p.d) ? 3 : /deuxième étage|2e étage/i.test(p.d) ? 2 : /étage|mezzanine|grenier/i.test(p.d) && !/rez-de-chaussée/i.test(p.d) ? 1 : 0;
 /* ordre de marche dans un arrêt groupé : le plus court depuis l'arrivée ; changer d'étage compte comme 25 m */
@@ -572,6 +595,7 @@ function drawRoute() {
     const isP = p => p[1] ? what && p[1].length === what.length && p[1].every(k => what.includes(k)) : !what;
     const custom = !PRESET.some(isP);
     el.innerHTML = `${addTip()}<h2>Trajet</h2>
+${val('ch', '') || lost() ? '' : `<button type="button" class="hit mego" data-me="1"><span class="grow"><b>Partie déjà commencée ?</b><small>Dis où tu en es, le trajet s'adapte.</small></span>${ico('next')}</button>`}
 <label class="f" for="start">Point de départ</label>
 <div class="row"><select id="start" class="grow">${Array.isArray(st) ? `<option value="" selected>${esc(st[2] || 'Point choisi sur la carte')}</option>` : ''}${starts().map(p => `<option value="${p.id}"${p.id === st ? ' selected' : ''}>${esc(p.n)}</option>`).join('')}</select>
 <button class="btn sq hot" id="pick" type="button" aria-label="Choisir le départ sur la carte">${ico('pin')}</button></div>
@@ -638,7 +662,7 @@ function drawTrack() {
   const done = REQ.filter(q => CNT[q.k] >= q.n).length; let c = '';
   const fold = (c, t, p) => { const L = TROPHY.filter(t => c === 'ok' ? TD[t.k] : !TD[t.k] && wayOf(t) === c); return L.length ? `<details class="tg" id="tg-${c}"${tOpen[c] ? ' open' : ''}><summary><span>${t}</span><em>${L.length}</em></summary>${p ? `<p class="mute">${p}</p>` : ''}${L.map(tRow).join('')}</details>` : ''; };
   el.innerHTML = `<h2 class="sec">Progression</h2><div class="big100"><b>${TN}</b><span class="mute">${TN < 2 ? 'trophée' : 'trophées'} sur ${ALL}, platine compris</span></div><div class="bar"><i style="width:${TN / ALL * 100}%"></i></div>
-<button type="button" class="btn wide" data-help="*" style="margin:14px 0 8px">${ico('help')}Méthodes et astuces</button><p class="mute" id="plat55" style="margin:0 0 12px">${TN === ALL ? 'Platine « C\'est le prix de Vice City ! » obtenu, bravo !' : 'Le 55e est le platine, « C\'est le prix de Vice City ! ». Il se coche seul après les 54 autres.'}</p>` +
+<div class="row" style="margin:14px 0 8px"><button type="button" class="btn grow" data-help="*">${ico('help')}Astuces</button><button type="button" class="btn grow" data-me="1">${ico('check')}Où j'en suis</button></div><p class="mute" id="plat55" style="margin:0 0 12px">${TN === ALL ? 'Platine « C\'est le prix de Vice City ! » obtenu, bravo !' : 'Le 55e est le platine, « C\'est le prix de Vice City ! ». Il se coche seul après les 54 autres.'}</p>` +
     (reached().length ? `<div class="reach"><h3>${reached().length > 1 ? 'Défis sûrement réussis' : 'Défi sûrement réussi'}</h3><p class="mute">D'après tes coches. Vérifie dans Progression, Défis, puis coche.</p>${reached().map(dfRow).join('')}</div>` : '') +
     WAY.map(w => fold(...w)).join('') + `<button type="button" class="link" id="hidef" aria-pressed="${!hid()}">${hid() ? 'Voir les faits' : 'Cacher les faits'}</button>` +
     `<h2 style="margin-top:26px">Liste du 100 %</h2><div class="big100 sm"><b>${pc(TOTAL)} %</b><span class="mute">${done} exigences sur ${REQ.length}</span></div><div class="bar"><i style="width:${TOTAL}%"></i></div>
@@ -648,7 +672,7 @@ function drawTrack() {
       return `${h}<div class="req${ok ? ' ok' : ''}"><button type="button" data-req="${q.k}" aria-expanded="${openReq === q.k}"><span><b>${esc(q.t)}</b><small>vaut ${q.w} %</small></span><span class="c">${nf(n)}${u} / ${nf(q.n)}${u}</span><span class="bar"><i style="width:${Math.min(100, n / q.n * 100)}%"></i></span></button>${openReq === q.k ? more(q) : ''}</div>`;
     }) + `<h3>Sauvegarde</h3><p class="mute" id="sync"></p>
 <details id="bk"><summary>Copier ou restaurer ma progression</summary><textarea id="bkt" aria-label="Sauvegarde" placeholder="Colle ici ta sauvegarde"></textarea><div class="row" style="margin-top:8px"><button class="btn grow" type="button" id="bkc">${ico('copy')}Copier</button><button class="btn grow" type="button" id="bkr">Restaurer</button></div></details>
-<p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Bâtiments, piscines et pontons : <a href="https://map.gtadb.org" style="color:inherit">GTADB et ses contributeurs</a>, CC BY 4.0, données modifiées. Altitudes de repère : <a href="https://jeanropke.github.io/GTAVIMap/" style="color:inherit">GTAVIMap (jeanropke)</a>. Trophées recoupés entre PowerPyx et ProgressBar, au 27 décembre 2026. Icônes Lucide, carte MapLibre.</p>`;
+<p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Bâtiments, piscines et pontons : <a href="https://map.gtadb.org" style="color:inherit">GTADB et ses contributeurs</a>, CC BY 4.0, données modifiées. Altitudes de repère : <a href="https://jeanropke.github.io/GTAVIMap/" style="color:inherit">GTAVIMap (jeanropke)</a>. Trophées recoupés entre PowerPyx et ProgressBar, au 27 décembre 2026. Icônes Lucide, carte MapLibre, lecture des photos Tesseract.js (Apache 2.0).</p>`;
   showSync();
 }
 /* ---------- aide par activité ---------- */
@@ -693,8 +717,43 @@ function ask(k, only) {
   d.innerHTML = `<div class="in"><header><h2 id="helpT" tabindex="-1">${esc(t)}</h2><button type="button" class="btn sq" id="hx" aria-label="Fermer">${ico('x')}</button></header><div class="scroll"><p>${esc(s)}</p>${o().map(x => `<button type="button" class="hit" data-ans="${k}:${x[0]}"><span class="grow"><b>${esc(x[1])}</b>${x[2] ? `<small>${esc(x[2])}</small>` : ''}</span>${ico('next')}</button>`).join('')}</div></div>`;
   d.hidden = false; $('helpT').focus({ preventScroll: true });
 }
-function closeHelp() { $('help').hidden = true; if (helpFrom && helpFrom.isConnected) helpFrom.focus({ preventScroll: true }); }
+function closeHelp() { if (!$('help').hidden && $('help').querySelector('.me')) { readMe(); $('help').innerHTML = ''; setTimeout(refresh); } $('help').hidden = true; if (helpFrom && helpFrom.isConnected) helpFrom.focus({ preventScroll: true }); }
 
+/* « Où en es-tu ? » : une partie déjà commencée se note en un seul panneau (chapitre, trophées, totaux). Rien d'obligatoire, rien d'effacé */
+const TOT = ['waink', 'flamingo', 'stunt', 'hoop', 'race', 'drone', 'gang', 'smash', 'store', 'bank', 'underwater', 'magazine', 'playlist'];
+let meOpen = 0;
+function drawMe() {
+  const d = $('help'), y = d.querySelector('.scroll') && !d.hidden && d.querySelector('.me') ? d.querySelector('.scroll').scrollTop : 0, ch = String(val('ch', '')), L = TROPHY.filter(t => t.c !== 'h' && t.k !== 'road' && (TD[t.k] || !t.ch || !+ch || t.ch <= +ch));
+  d.innerHTML = `<div class="in me"><header><h2 id="helpT" tabindex="-1">Où en es-tu ?</h2><button type="button" class="btn sq" id="hx" aria-label="Fermer">${ico('x')}</button></header><div class="scroll">
+<h3>Chapitre</h3><div class="mech">${CH.slice(1).map(c => `<button type="button" data-mech="${c[0]}" aria-pressed="${c[0] === ch}" aria-label="${esc(c[1])}">${c[0] === '6' ? 'Fini' : c[0]}</button>`).join('')}</div>
+<div class="meh"><h3>Trophées obtenus</h3><b id="meN"></b></div><button type="button" class="btn wide" id="meCam">${ico('image')}Lire des photos de ma liste</button><p class="mute cam" id="meSay" aria-live="polite">Une photo nette de la liste sur ta console, écran par écran. Rien ne quitte ton téléphone.</p><input type="file" id="meFile" accept="image/*" multiple hidden>${L.map(t => `<button type="button" class="mt" data-met="${t.k}" aria-pressed="${!!TD[t.k]}"><span>${esc(t.n)}</span><i>${ico('check')}</i></button>`).join('')}
+<details id="meTot"${meOpen ? ' open' : ''}><summary>Totaux du menu Progression</summary><p class="mute">Le jeu ne dit pas lesquels sont faits. Sur place, touche « Déjà fait ».</p>${TOT.map(k => RQ[k]).map(q => `<label class="mq"><span>${esc(q.t)}</span><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" data-meq="${q.k}" value="${CNT[q.k] || ''}" placeholder="0"><em>/ ${nf(q.n)}</em></label>`).join('')}</details>
+</div><div class="mef"><button type="button" class="btn hot big" id="meOk">${R ? 'Terminé' : 'Voir mon trajet'}</button></div></div>`;
+  $('meN').textContent = TN + '/' + ALL; d.hidden = false; d.querySelector('.scroll').scrollTop = y;
+}
+/* photos de la liste des trophées : lues ici même, proposées, jamais notées sans accord */
+let reading = 0;
+async function readPics(files) {
+  const say = t => { const e = $('meSay'); if (e) e.textContent = t; }, run = ++reading, live = () => run === reading && !$('help').hidden && $('help').querySelector('.me'); if (!files.length) return;
+  $('meCam').disabled = true; say('Préparation de la lecture…');
+  try {
+    if (!window.lirePhotos) await new Promise((ok, no) => { const e = document.createElement('script'); e.src = fi('lire.js'); e.onload = ok; e.onerror = no; document.head.append(e); });
+    const got = await lirePhotos(files, TROPHY, (i, n) => say(n > 1 ? `Lecture de la photo ${i} sur ${n}…` : 'Lecture de la photo…'), () => !live()); if (!live()) return;
+    const on = TROPHY.filter(t => got[t.k]), add = on.filter(t => !TD[t.k]);
+    if (!add.length) return say(on.length ? `${on.length} trophée${on.length > 1 ? 's' : ''} lu${on.length > 1 ? 's' : ''}, déjà noté${on.length > 1 ? 's' : ''}.` : 'Aucun trophée obtenu n\'a pu être lu. Cadre bien la liste, sans reflet, ou touche tes trophées ci-dessous.');
+    const box = document.createElement('div'); box.className = 'pic'; box.innerHTML = `<b tabindex="-1">${add.length} trophée${add.length > 1 ? 's' : ''} lu${add.length > 1 ? 's' : ''}. Décoche s'il y a une erreur.</b>${add.map(t => `<button type="button" class="mt" data-pic="${t.k}" aria-pressed="true"><span>${esc(t.n)}</span><i>${ico('check')}</i></button>`).join('')}<div class="row"><button type="button" class="btn grow" id="picNo">Annuler</button><button type="button" class="btn hot grow" id="picOk">Ajouter</button></div>`;
+    say(''); $('meSay').after(box); box.scrollIntoView({ block: 'nearest' }); box.firstChild.focus({ preventScroll: true });
+  } catch (e) { if (live()) say('La lecture n\'a pas pu démarrer. Vérifie ta connexion, ou touche tes trophées ci-dessous.'); }
+  finally { if (live()) $('meCam').disabled = false; }
+}
+function addPics() {
+  const L = [...$('help').querySelectorAll('[data-pic][aria-pressed=true]')].map(e => TR[e.dataset.pic]), ch = Math.max(0, ...L.filter(t => t.c === 'h').map(t => t.ch || 0));
+  if (ch > +val('ch', 0)) setVal('ch', String(ch)); compute(); for (const t of L) if (!TD[t.k]) toggleT(t.k, true);
+  meOpen = $('meTot').open; drawMe(); $('meSay').textContent = `${L.length} trophée${L.length > 1 ? 's' : ''} ajouté${L.length > 1 ? 's' : ''}.`;
+}
+function openMe() { helpFrom = document.activeElement; meOpen = 0; $('toast').hidden = true; $('help').innerHTML = ''; drawMe(); $('helpT').focus({ preventScroll: true }); }
+/* les totaux tapés sont pris à la fermeture aussi, clavier ouvert ou non */
+function readMe() { if (!$('help').querySelector('.me')) return; for (const e of $('help').querySelectorAll('[data-meq]')) { const q = RQ[e.dataset.meq], n = parseInt(e.value.replace(/\D/g, ''), 10) || 0; if (n !== CNT[q.k]) setCount(q, n); } setVal('neuf', 1); WON = null; }
 /* ---------- trophées dans le suivi ---------- */
 let openT = '';
 const GRADE = ['', ['Or', '#b98a00'], ['Argent', '#74808f'], ['Bronze', '#a8643a']];
@@ -716,11 +775,12 @@ function tMore(t) {
   if (q && !q.man && q.k !== 'vault' && !TD[t.k] && REQP[q.k]) h += `<div class="row"><button type="button" class="btn grow" data-show="${q.k}">Voir sur la carte</button><button type="button" class="btn grow" data-trace="${q.k}">Tracer</button></div>`;
   return h + '</div>';
 }
-function toggleT(k) {
+function toggleT(k, quiet) {
   const t = TR[k], on = !TD[k], id = 'trophy-' + k;
-  if (!on && tAuto(t)) return toast('Trophée déduit de ta progression.');
+  if (!on && tAuto(t) && !val('pv:' + k, 0)) return quiet ? undefined : toast('Trophée déduit de ta progression.');
+  if (on) prove(t); else { const v = val('pv:' + k, 0); if (v) { setVal('x:' + v[0], v[1]); setVal('pv:' + k, 0); } }
   setVal('t:' + k, on ? 1 : 0); if (BY[id] && has(id) !== on) setFound(id, on);
-  toast(on ? 'Trophée obtenu : ' + t.n : 'Trophée remis à faire'); refresh();
+  if (quiet) return compute(); toast(on ? 'Trophée obtenu : ' + t.n : 'Trophée remis à faire'); refresh();
 }
 
 let openD = '';
@@ -946,7 +1006,7 @@ function setPlaces(b) {
   LABELS = b.labels; MARKS = b.marks; ZONES = b.zones;
   /* vue d'ensemble : l'île en miniature, dessinée une seule fois */
   const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 168; c.height = 253; x.fillStyle = MAPC.water; x.fillRect(0, 0, 168, 253);
-  const k = 168 / (OVB[2] - OVB[0]), dr = (a, col) => { x.fillStyle = col; x.beginPath(); for (const p of a) for (const r of p) { for (let i = 0; i < r.length; i += 2) x[i ? 'lineTo' : 'moveTo']((r[i] * 2 - OVB[0]) * k, (r[i + 1] * 2 - OVB[1]) * k); x.closePath(); } x.fill('evenodd'); };
+  const k = 168 / (OVB[2] - OVB[0]), dr = (a, col) => { x.fillStyle = col; x.beginPath(); for (const p of a) for (const r of p) { let u = -9, v = -9; for (let i = 0; i < r.length; i += 2) { const a = (r[i] * 2 - OVB[0]) * k, b = (r[i + 1] * 2 - OVB[1]) * k; if (i && Math.abs(a - u) + Math.abs(b - v) < .4) continue; x[i ? 'lineTo' : 'moveTo'](a, b); u = a; v = b; } x.closePath(); } x.fill('evenodd'); };
   dr(b.land, MAPC.land); dr(b.sand, MAPC.sand); dr(b.urban, '#eceaf4'); OV = c.toDataURL();
 }
 const OVB = [225 * 32, 235 * 32, 600 * 32, 800 * 32];
@@ -981,7 +1041,7 @@ function drawCard() {
   const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : st ? '' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Repères' ? '' : 'Ne sert pas au platine';
   c.innerHTML = `<header>${OV ? mini(p) : dot(p.k)}<div><h2>${H.length > 1 ? H.length + ' objectifs ici' : esc(nom(p))}</h2><small class="kd"${H.length > 1 ? ' hidden' : ''}><i style="background:${k[1]}"></i>${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small>${OV ? `<p class="wh"><b>${esc(where(p).a)}</b>${where(p).b ? '<br>' + esc(where(p).b) : ''}</p>` : ''}</div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
 ${lockOf(p) ? `<p class="lock">${ico('lock')}<span>${esc(lockOf(p))}</span></p>` : ''}${st ? `<div class="step"><b class="fr">${frac(st)}</b><span><b>${esc(st[2])}</b>${st[3] ? `<small>${esc(st[3])}</small>` : ''}<span class="bar"><i style="width:${Math.min(100, st[0] / st[1] * 100)}%"></i></span></span></div>` : ''}${GRP[p.id] ? raceList(GRP[p.id]) : H.length > 1 ? hereList(H) : ''}${isDuo(p) ? `<div class="duo">${DUO.map(d => `<button type="button" data-duo="${d[0]}${p.id}" aria-pressed="${has(p.id) || !!val(d[0] + p.id, 0)}">${ico('check')}${d[1]}</button>`).join('')}</div>` : ''}${p.d && !GRP[p.id] && H.length < 2 ? `<p>${esc(p.d)}</p>` : ''}${tankBtn(H)}${p.fl & 32 && !has(p.id) ? '<p class="mute">Lieu signalé par des joueurs, que les autres relevés ne confirment pas : cherche dans les environs.</p>' : ''}${p.k === 'meditation' && !p.g && !has(p.id) && !medSure() && val('ch', '') !== '1' ? '<p><button type="button" class="link" data-ask="med">L\'option « Méditer » n\'apparaît pas ?</button></p>' : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${TD[tk] ? '<small>Trophée obtenu</small>' : ''}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
-<div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${full(p.id) ? '' : 'hot'}" ${H.length > 1 ? 'data-here' : 'data-tick'}="${p.id}" data-all="1">${H.every(full) ? 'Marquer non fait' : H.length > 1 || leftOf(p.id).length > 1 ? 'Tout est fait' : 'Fait'}</button>`}${full(p.id) ? '' : `<button type="button" class="btn" data-find="${p.id}">${ico('aim')}Trouver le point</button>`}${R && nextI() >= 0 && H.includes(R.ids[nextI()]) ? `<button type="button" class="btn" data-skip="${p.id}">${ico('skip')}Passer</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpsOf(H)}${isRep(p.k) || !map ? '' : `<button type="button" class="btn" data-see="${p.id}">${ico('image')}Voir le lieu</button>`}</div>`;
+<div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${full(p.id) ? '' : 'hot'}" ${H.length > 1 ? 'data-here' : 'data-tick'}="${p.id}" data-all="1">${H.every(full) ? 'Marquer non fait' : H.length > 1 || leftOf(p.id).length > 1 ? 'Tout est fait' : 'Fait'}</button>`}${full(p.id) ? '' : `<button type="button" class="btn" data-find="${p.id}">${ico('aim')}Trouver le point</button>`}${R && nextI() >= 0 && H.includes(R.ids[nextI()]) ? `<button type="button" class="btn" data-skip="${p.id}">${ico('skip')}Passer</button>` : ''}${H.some(extra) ? `<button type="button" class="btn" data-old="${p.id}">Déjà fait</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpsOf(H)}${isRep(p.k) || !map ? '' : `<button type="button" class="btn" data-see="${p.id}">${ico('image')}Voir le lieu</button>`}</div>`;
 }
 /* objectifs réunis au même endroit, à cocher un par un ou d'un coup */
 const hereList = (H, sh) => `<div class="races">${H.map((id, i) => { const p = BY[id]; return `<button type="button" data-one="${id}" aria-pressed="${has(id)}"><i class="dot" data-n="${i + 1}" style="background:${KIND[p.k][1]}">${ico(p.k)}</i><span><b>${esc(sh && SHORT[p.k] || nom(p))}${i ? `<em>${step2(BY[H[i - 1]], p)}</em>` : ''}</b><small>${esc((sh ? hint(p) : p.d) || (sh && SHORT[p.k] ? nom(p) : KIND[p.k][0]))}</small></span>${ico('check')}</button>`; }).join('')}</div>`;
@@ -1007,10 +1067,12 @@ function toggleRace(id) {
 const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; $('card').hidden = true; drawNext(); if (P === 'peek') pos('peek', true); if (h) paint(); else paintSel(); };
 
 let toastT = 0, undo = null;
+/* pendant la recherche, le message passe sous le titre au lieu de le cacher */
+const underH = () => { const h = FP && $('find').querySelector('header'); $('toast').style.top = h ? h.offsetHeight + 8 + 'px' : ''; };
 function toast(t, fn) {
   undo = fn || null; $('toast').classList.remove('win');
   $('toast').innerHTML = `<span>${esc(t)}</span>${fn ? '<button type="button" id="undo">Annuler</button>' : ''}`;
-  $('toast').classList.toggle('low', !wide() && P === 'full'); $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, fn ? 5000 : 4000);
+  $('toast').classList.toggle('low', !wide() && P === 'full'); $('toast').hidden = false; underH(); clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, fn ? 5000 : 4000);
 }
 /* petite fête quand un trophée ou une exigence vient d'être terminé ; rien au chargement ni à la restauration d'une sauvegarde */
 let WON = null;
@@ -1056,16 +1118,17 @@ function marksOf(p) {
 }
 const vague = p => !!(p.fl & 32) || p.k === 'bret';
 const trust = p => p.k === 'bret' ? ['z', 'Zone de recherche', 'L\'animal se déplace. Bret marque la vraie zone dans le jeu.'] : p.fl & 32 ? ['z', 'Zone de recherche', 'Lieu signalé par des joueurs, pas confirmé par les autres relevés.'] : p.fl & 64 ? ['ok', 'Position corrigée', 'Déplacée après comparaison avec d\'autres relevés.'] : p.fl & 128 ? ['ok', 'Position confirmée', 'Plusieurs relevés donnent le même endroit.'] : ['one', 'Un seul relevé', 'Le point peut être un peu à côté.'];
+const oldBtn = L => L.some(extra) ? `<button type="button" class="btn" data-old="${FP}">Déjà fait</button>` : '';
 function drawFind() {
   const e = $('find'), p = BY[FP]; if (!p) return;
   if (FG.length > 1) return drawGroup(e);
   const L = fpMarks, st = stepOf(p), t = trust(p), i = R ? R.ids.indexOf(p.id) : -1, w = where(p);
   e.innerHTML = `<header><button type="button" class="btn sq" id="fpx" aria-label="Fermer">${ico('x')}</button><div><h2 tabindex="-1">${esc(nom(p))}</h2><small>${i >= 0 ? `Arrêt ${same().num[i]} sur ${same().num[R.ids.length - 1]} · ` : ''}${esc(w.a || KIND[p.k][0])}</small></div>${st ? `<b class="fr">${frac(st)}</b>` : ''}</header>
 <div class="chipz">${L.map((l, k) => `<span class="lm" data-lm="${k}">${esc(up(l.n.replace(/^(l'|la |le |les )/, '')))}</span>`).join('')}</div>
-<section><p class="rel ${t[0]}"><i></i><span><b>${t[1]}</b> ${esc(t[2])}</span></p>
+<section>${t[0] === 'ok' ? '' : `<p class="rel ${t[0]}"><i></i><span><b>${t[1]}</b> ${esc(t[2])}</span></p>`}
 <ul>${L.map(l => `<li><svg viewBox="0 0 24 24" style="transform:rotate(${Math.round((l.a + Math.PI) * 180 / Math.PI)}deg)" aria-hidden="true"><path d="M4 12h15M13 5l7 7-7 7"/></svg><span><b>${dist(l.d)} ${esc(dirOf(l.x, l.y, p.x, p.y))}</b><small>depuis ${esc(l.n)}</small></span></li>`).join('')}</ul>
-${hint(p) ? `<p class="fhint">${esc(hint(p))}</p>` : ''}${tankBtn([p.id])}${st ? `<p class="mute">${esc(st[2])}${st[3] ? '. ' + esc(st[3]) : ''}</p>` : ''}${isDuo(p) ? `<div class="duo">${DUO.map(d => `<button type="button" data-duo="${d[0]}${p.id}" aria-pressed="${has(p.id) || !!val(d[0] + p.id, 0)}">${ico('check')}${d[1]}</button>`).join('')}</div>` : ''}
-<div class="fbtn"><button type="button" class="btn" data-pass="${p.id}">Passer</button><button type="button" class="btn hot" data-found="${p.id}">${ico('check')}Trouvé</button></div></section>`;
+${hint(p) ? `<p class="fhint">${esc(hint(p))}</p>` : ''}${tankBtn([p.id])}${st ? `<p class="mute">${esc(st[2])}${st[3] && st[3] !== 'Le trophée arrive à la fin.' ? '. ' + esc(st[3]) : ''}</p>` : ''}${isDuo(p) ? `<div class="duo">${DUO.map(d => `<button type="button" data-duo="${d[0]}${p.id}" aria-pressed="${has(p.id) || !!val(d[0] + p.id, 0)}">${ico('check')}${d[1]}</button>`).join('')}</div>` : ''}
+<div class="fbtn${extra(p.id) ? ' tri' : ''}"><button type="button" class="btn" data-pass="${p.id}">Passer</button>${oldBtn([p.id])}<button type="button" class="btn hot" data-found="${p.id}">${ico('check')}Trouvé</button></div></section>`;
   placeLm();
 }
 const lmHtml = L => `<ul>${L.map(l => `<li><svg viewBox="0 0 24 24" style="transform:rotate(${Math.round((l.a + Math.PI) * 180 / Math.PI)}deg)" aria-hidden="true"><path d="M4 12h15M13 5l7 7-7 7"/></svg><span><b>${dist(l.d)} ${esc(dirOf(l.x, l.y, BY[FP].x, BY[FP].y))}</b><small>depuis ${esc(l.n)}</small></span></li>`).join('')}</ul>`;
@@ -1073,9 +1136,9 @@ function drawGroup(e) {
   const p = BY[FP], n = FG.filter(has).length, y = e.querySelector('section') ? e.querySelector('section').scrollTop : 0;
   e.innerHTML = `<header><button type="button" class="btn sq" id="fpx" aria-label="Fermer">${ico('x')}</button><div><h2 tabindex="-1">${FG.length} arrêts tout proches</h2><small>${esc(where(p).a || '')}</small></div><b class="fr">${n}/${FG.length}</b></header>
 <div class="chipz">${fpMarks.map((l, k) => `<span class="lm" data-lm="${k}">${esc(up(l.n.replace(/^(l'|la |le |les )/, '')))}</span>`).join('')}</div>
-<section><p class="mute gp">Pose ton repère dans le jeu ici, une seule fois.</p>${lmHtml(fpMarks.slice(0, 2))}${tankBtn(FG)}
-<div class="grp">${FG.map((id, k) => { const q = BY[id], h = hint(q), d = Math.hypot(q.x - p.x, q.y - p.y); return `<button type="button" data-gtick="${id}" aria-pressed="${has(id)}"><i style="background:${KIND[q.k][1]}">${same().num[R.ids.indexOf(id)]}</i><span><b>${esc(q.n)}</b><small>${k ? (d < 15 ? 'Juste à côté' : dist(d) + ' ' + esc(dirOf(p.x, p.y, q.x, q.y))) + '. ' : ''}${vague(q) ? 'À chercher dans les environs. ' : ''}${esc(h)}</small></span>${ico('check')}</button>`; }).join('')}</div>
-<div class="fbtn"><button type="button" class="btn" data-pass="${FP}">Passer</button><button type="button" class="btn hot" data-gdone="1">${ico('check')}${n ? 'Suivant' : 'Tout trouvé'}</button></div></section>`;
+<section>${fpMarks[0] && fpMarks[0].prev ? '' : '<p class="mute gp">Pose ton repère dans le jeu ici, une seule fois.</p>'}${lmHtml(fpMarks.slice(0, 2))}${tankBtn(FG)}
+<div class="grp">${FG.map((id, k) => { const q = BY[id], h = hint(q), d = Math.hypot(q.x - p.x, q.y - p.y); const u = same().num, m = u[R.ids.indexOf(id)], tw = FG.filter(o => u[R.ids.indexOf(o)] === m); return `<button type="button" data-gtick="${id}" aria-pressed="${has(id)}"><i style="background:${KIND[q.k][1]}">${m}${tw.length > 1 ? 'abcdef'[tw.indexOf(id)] : ''}</i><span><b>${esc(q.n)}</b><small>${k ? (d < 15 ? 'Juste à côté' : dist(d) + ' ' + esc(dirOf(p.x, p.y, q.x, q.y))) + '. ' : ''}${vague(q) ? 'À chercher dans les environs. ' : ''}${esc(h)}</small></span>${ico('check')}</button>`; }).join('')}</div>
+<div class="fbtn${FG.some(extra) ? ' tri' : ''}"><button type="button" class="btn" data-pass="${FP}">Passer</button>${oldBtn(FG)}<button type="button" class="btn hot" data-gdone="1">${ico('check')}${n ? 'Suivant' : 'Tout trouvé'}</button></div></section>`;
   e.querySelector('section').scrollTop = y; placeLm();
 }
 /* rien de coché : tout est trouvé. Quelques-uns cochés : les autres sont passés et restent à faire */
@@ -1086,8 +1149,9 @@ async function groupDone() {
 }
 async function passMany(L) {
   const id = FP, q = quick(L.includes(sel)); if (L.includes(sel)) closeCard(); for (const i of L) { R.skip[i] = 1; setVal('sk:' + i, val('sk:' + i, 0) + 1); } saveRoute(); refresh();
-  if (L.length && nextI() >= 0) await reorder(null, () => { for (const i of L) { delete R.skip[i]; setVal('sk:' + i, Math.max(0, val('sk:' + i, 0) - 1)); } if (q) openPin(L[0], true); });
+  const n = nextI(), keep = n >= 0 ? R.ids[n] : null; // l'arrêt suivant s'ouvre tout de suite, la suite se recalcule derrière
   if (id && FP === id) stepFind(true); else if (q) goNext(q);
+  if (L.length && n >= 0) await reorder(null, () => { for (const i of L) { delete R.skip[i]; setVal('sk:' + i, Math.max(0, val('sk:' + i, 0) - 1)); } if (q) openPin(L[0], true); }, keep);
 }
 /* étiquettes des repères : à leur place si elle est visible, sinon au bord de l'écran, dans la bonne direction */
 function placeLm() {
@@ -1099,23 +1163,35 @@ function placeLm() {
     let x = q.x, y = q.y - (inn ? h / 2 + 7 : 0);
     if (!inn) { const dx = q.x - o.x, dy = q.y - o.y, f = Math.min(dx > 0 ? (a[1] - o.x) / dx : dx < 0 ? (a[0] - o.x) / dx : 9, dy > 0 ? (a[3] - o.y) / dy : dy < 0 ? (a[2] - o.y) / dy : 9, 1); x = o.x + dx * Math.max(f, 0); y = o.y + dy * Math.max(f, 0); }
     x = Math.max(a[0], Math.min(a[1], x)); y = Math.max(a[2], Math.min(a[3], y));
-    for (const r of R0) if (Math.abs(r[0] - x) < (r[2] + w) / 2 + 4 && Math.abs(r[1] - y) < h + 4) y = r[1] + (y >= r[1] && r[1] + h + 5 < a[3] || r[1] - h - 5 < a[2] ? h + 5 : -h - 5);
+    /* ni sur le point cherché, ni sur un autre nom : la place libre la plus proche */
+    const hit = (x, y) => Math.abs(o.x - x) < w / 2 + 26 && Math.abs(o.y - y) < h / 2 + 26 || R0.some(r => Math.abs(r[0] - x) < (r[2] + w) / 2 + 4 && Math.abs(r[1] - y) < h + 4);
+    if (hit(x, y)) { let best = 1e9, bx = x, by = y; for (let u = a[2]; u <= a[3]; u += 6) for (const v of [x, a[0], a[1], o.x - w / 2 - 30, o.x + w / 2 + 30]) { const c = Math.abs(u - y) + Math.abs(v - x); if (v >= a[0] && v <= a[1] && c < best && !hit(v, u)) { best = c; bx = v; by = u; } } x = bx; y = by; }
     R0.push([x, y, w]); e.classList.toggle('far', !inn); e.style.transform = `translate(${Math.round(x - w / 2)}px,${Math.round(y - h / 2)}px)`;
   });
 }
+/* la tournée : l'arrêt validé il y a peu, juste avant celui-ci et tout près, sert de premier repère (jamais « toi » : la carte ne sait pas où est le joueur) */
+function prevMark(p) {
+  const i = R ? R.ids.indexOf(p.id) : -1; if (i < 1 || vague(p) || isDuo(p)) return null;
+  let q = null; for (const x of R.ids) if (has(x) && S.f[x] > Date.now() - 12e5 && (!q || S.f[x] >= S.f[q.id])) q = BY[x];
+  if (!q || vague(q) || wet(q) !== wet(p)) return null;
+  const d = Math.hypot(q.x - p.x, q.y - p.y), l = R.ids[i - 1] === q.id && R.legs[i];
+  if (d < 12 || d > 300 || l && l.m > d * 2.5 + 60) return null; // détour : canal, falaise, clôture
+  return { n: 'l\'arrêt précédent', x: q.x, y: q.y, w: 1, d, a: Math.atan2(q.y - p.y, q.x - p.x), prev: 1 };
+}
 function openFind(id, again) {
   const p = BY[id]; if (!p || !map) return;
-  FP = id; FG = groupOf(id); awake(true); fpMarks = marksOf(p).slice(0, innerHeight < 640 ? 2 : 3); sel = null; $('card').hidden = true;
+  FP = id; FG = groupOf(id); awake(true); fpMarks = marksOf(p).slice(0, innerHeight < 640 ? 2 : 3); { const q = prevMark(p); if (q) fpMarks = [q, ...fpMarks.filter(l => Math.hypot(l.x - q.x, l.y - q.y) > 25).slice(0, 1)]; } sel = null; $('card').hidden = true;
   if (is3d) { fp3 = true; set3d(false, true); }
   document.body.classList.add('finding'); $('find').hidden = false; $('find').setAttribute('aria-label', 'Trouver le point'); drawFind(); paintSel(); paintFind();
   /* le repère le plus proche tient dans l'image quand il est assez près */
   const h = $('find').querySelector('section').offsetHeight, top = $('find').querySelector('header').offsetHeight + 14, free = Math.min(innerWidth - (wide() ? 460 : 0), innerHeight - top - (wide() ? 0 : h)) / 2 - 30;
   const z = Math.max(8.7, Math.min(10.2, Math.log2(1024 * Math.max(60, free) / (vague(p) ? 330 : Math.max(90, (fpMarks[0] || { d: 300 }).d, ...FG.map(o => Math.hypot(BY[o].x - p.x, BY[o].y - p.y) * 1.25)))) - (vague(p) ? 0 : .15)));
   map.easeTo({ center: LL(p.x, p.y), zoom: z, bearing: 0, pitch: 0, padding: wide() ? { left: 440, top, right: 0, bottom: 0 } : { left: 0, right: 0, top, bottom: h }, duration: calm || !again ? 0 : 600 });
+  underH();
   if (!again) $('find').querySelector('h2').focus({ preventScroll: true });
 }
 function closeFind(quiet) {
-  if (!FP) return; const id = FP; FP = null; FG = []; awake(false); document.body.classList.remove('finding'); $('find').hidden = true; $('find').innerHTML = ''; paintFind();
+  if (!FP) return; const id = FP; FP = null; FG = []; awake(false); document.body.classList.remove('finding'); $('find').hidden = true; $('find').innerHTML = ''; underH(); paintFind();
   map.setPadding({ left: 0, right: 0, top: 0, bottom: 0 });
   if (!quiet && BY[id] && !full(id)) openPin(id, !fp3); else { drawNext(); paintSel(); }
   if (fp3) { fp3 = false; set3d(true, true); }
@@ -1156,6 +1232,12 @@ function stepFind(was) {
   closeFind(true);
 }
 function foundIt(id) { const was = R && R.ids.includes(id); if (leftOf(id).length > 1) return closeFind(); if (!full(id)) toggle(id); stepFind(was); }
+function oldIt(id) {
+  if (FP !== id) { const q = quick(sel === id), was = nextI(); already(hereLeft(id)); if (sel === id) closeCard(); refresh(); return nextI() !== was ? goNext(q) : undefined; }
+  const L = FG.length > 1 ? FG.slice() : [id]; already(L); refresh(); const left = L.filter(i => !doneStop(i));
+  if (left.length && FG.length > 1) return openFind(left[0], true);
+  stepFind(R && R.ids.includes(id));
+}
 async function passIt(id) {
   if (!R || !R.ids.includes(id) || FG.length < 2 && doneStop(id)) return closeFind(true);
   return passMany(FG.length > 1 ? FG.filter(i => !has(i)) : [id]);
@@ -1278,7 +1360,7 @@ function applyCode(txt) {
     const ts = (P.t || []).filter(k => TR[k]), num = a => (a || []).map(x => x.split('=')).filter(x => +x[1] > 0);
     if (!ts.length && !P.n && !P.p) return bad();
     if (P.ch && +P.ch[0] > +val('ch', 0)) setVal('ch', P.ch[0]);
-    for (const k of ts) setVal('t:' + k, 1);
+    for (const k of ts) { setVal('t:' + k, 1); prove(TR[k]); }
     for (const [k, n] of num(P.p)) if (TR[k]) setVal('tn:' + k, Math.max(+n, +val('tn:' + k, 0) || 0));
     compute(); for (const [k, n] of num(P.n)) if (RQ[k] && CNT[k] < +n) setCount(RQ[k], +n);
     WON = null; refresh(); $('body').scrollTop = 0;
@@ -1307,6 +1389,14 @@ document.addEventListener('click', async e => {
   if (d.pad) { setConf('pad', d.v); const [k, at] = d.pad.split('|'); return openHelp(k, helpList, at); }
   if (d.duo) return toggleDuo(d.duo);
   if (d.ask) return ask(d.ask, true);
+  if (d.me) return openMe();
+  if (b.id === 'meCam') return $('meFile').click();
+  if (d.pic) return b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
+  if (b.id === 'picNo') return drawMe();
+  if (b.id === 'picOk') return addPics();
+  if (d.mech) { meOpen = $('meTot').open; for (const e of $('help').querySelectorAll('[data-meq]')) { const q = RQ[e.dataset.meq], n = parseInt(e.value, 10) || 0; if (n !== CNT[q.k]) setCount(q, n); } setVal('ch', d.mech); compute(); return drawMe(); }
+  if (d.met) { toggleT(d.met, true); $('help').querySelectorAll('[data-met]').forEach(x => x.setAttribute('aria-pressed', !!TD[x.dataset.met])); $('help').querySelectorAll('[data-meq]').forEach(x => { if (x !== document.activeElement) x.value = CNT[x.dataset.meq] || x.value; }); $('meN').textContent = TN + '/' + ALL; return; }
+  if (b.id === 'meOk') { const go = !R; closeHelp(); compute(); refresh(); if (go) return makeRoute(); return; }
   if (d.ans) { const [k, v] = d.ans.split(':'); closeHelp(); setVal(k === 'ch' ? 'ch' : 'med1', v); refresh(); return askGo ? makeRoute() : k === 'med' ? toast(v === 'non' ? 'Commence par « Apprendre à méditer ensemble » : il est maintenant sur la carte.' : 'C\'est noté. Place-toi à l\'endroit exact décrit sur la fiche.') : undefined; }
   if (d.tro) { openT = openT === d.tro ? '' : d.tro; return drawTrack(); }
   if (d.got) return toggleT(d.got);
@@ -1320,6 +1410,7 @@ document.addEventListener('click', async e => {
   if (d.see) return openSee(d.see);
   if (d.unsee) return closeSee();
   if (d.found) return foundIt(d.found);
+  if (d.old) return oldIt(d.old);
   if (d.pass) return passIt(d.pass);
   if (d.gtick) return toggle(d.gtick);
   if (d.gdone) return groupDone();
@@ -1396,6 +1487,7 @@ document.addEventListener('change', e => {
   if (t.id === 'pkt') { PK.ty = t.value; PK.n = 40; drawPicker(); }
   if (t.id === 'pks') { PK.so = t.value; drawPicker(); }
   if (t.id === 'ch' || t.id === 'ch2') { setVal('ch', t.value); refresh(); }
+  if (t.id === 'meFile') { const L = [...t.files].slice(0, 30); t.value = ''; return readPics(L); }
   if (t.id === 'num') { const n = parseInt(t.value.replace(/\D/g, ''), 10); if (!isNaN(n)) setCount(RQ[openReq], n); t.blur(); refresh(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && /^(num|q|fitn|pkq)$/.test(e.target.id)) e.target.blur(); if (e.key === 'Escape') { if (!$('help').hidden) closeHelp(); else if (SEE) closeSee(); else if (PK) closePicker(); else if (sel) closeCard(); } });
@@ -1407,6 +1499,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 
 function refresh() {
   if (!PINS.length) return;
+  if (PINS.length && !val('pvd', 0) && TROPHY.some(t => val('t:' + t.k, 0))) { setVal('pvd', 1); TROPHY.forEach(t => val('t:' + t.k, 0) && prove(t)); }
   compute();
   $('pct').firstElementChild.innerHTML = ico('trophy') + TN + '/' + ALL; $('pct').querySelector('i').style.width = TN / ALL * 100 + '%';
   drawLost(); drawRoute(); drawNext(); drawTrack(); drawFit(); drawMapTab(); if (sel) drawCard(); if (FP) drawFind();
