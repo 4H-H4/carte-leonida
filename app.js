@@ -128,7 +128,7 @@ function setInfo(r, s) {
 }
 const setsOf = r => Object.keys(r === 'card' ? CARDSETS : SETP[r] || {}).map(s => setInfo(r, s));
 /* méditations : 8 lieux comptent double, la première séance et l'ascension comptent pour 1 */
-const unit = (p, q) => p.r === 'meditation' && (p.g || p.id === LAST) ? 1 : q.u || 1;
+const unit = (p, q) => p.id === 'race-031' ? 0 : p.r === 'meditation' && (p.g || p.id === LAST) ? 1 : q.u || 1;
 const LAST = 'meditation-010', LEARN = 'meditation-011', DUO = [['mj:', 'Jason'], ['ml:', 'Lucia']];
 /* lieu à faire avec Jason et avec Lucia : une séance déjà faite sur les deux */
 const isDuo = p => p.k === 'meditation' && !p.g && p.id !== LAST;
@@ -682,7 +682,7 @@ function tMore(t) {
   if (t.k === 'kenton') h += `<div class="sets">${setsOf('kenton').filter(s => !hid() || !s.ok).map(s => { const p = (SETP.kenton[s.s] || []).find(p => !has(p.id)) || SETP.kenton[s.s][0]; return `<div><button type="button" class="see" data-pin="${p.id}">${ico('pin')}<span>${esc(s.s)}</span></button><em>${s.got}/${s.tot}</em></div>`; }).join('')}</div>`;
   if (t.k === 'deck' && !TD.deck) h += `<div class="sets">${setsOf('card').filter(s => !hid() || !s.ok).sort((a, b) => (a.tot - a.got) - (b.tot - b.got)).map(s => `<div><span>${esc(s.s)}</span><em>${s.got}/${s.tot}</em></div>`).join('')}</div>`;
   { const L = TD[t.k] ? [] : spots(t); if (L.length) h += `<p class="mute">${L.length > 1 ? 'Les ' + L.length + ' lieux possibles restants' : 'Le dernier lieu'}. Touche un nom pour le voir sur la carte.</p><div class="sets">${L.map(p => `<div><button type="button" class="see" data-pin="${p.id}">${ico('pin')}<span>${esc(nom(p))}${LABELS.length ? `<small>${esc(where(p).a)}</small>` : ''}</span></button><button type="button" class="tick" data-tick="${p.id}" aria-pressed="false" aria-label="${esc(nom(p))}, fait">${ico('check')}</button></div>`).join('')}</div>`; }
-  if (t.c === 'h') h += '<p class="mute">Se coche tout seul quand tu avances ton chapitre dans l\'onglet Tracer.</p>';
+  if (t.c === 'h') h += '<p class="mute">Se coche tout seul quand tu avances ton chapitre dans l\'onglet Trajet.</p>';
   else if (!t.m) h += `<p class="mute">${t.k === 'master' ? 'Pêche, chasse, golf, tir, billard, basket, jeu vidéo, course et un exemplaire de chaque type de cascade. La liste du 100 % te les fait presque tous faire.' : 'Avance tout seul avec la liste du 100 %. Coche-le si ta console te l\'a déjà donné.'}</p>`;
   h += `<div class="row helps">${t.m ? helpBtn('t-' + t.k, 'grow') : q && HELP[q.k] ? helpBtn(q.k, 'grow') : ''}${t.help ? `<button type="button" class="btn wide" data-help="${t.help}">${ico('fishing')}Pêche</button>` : ''}</div>`;
   if (pin || t.show) h += `<div class="row"><button type="button" class="btn grow" data-where="${t.k}">Voir sur la carte</button></div>`;

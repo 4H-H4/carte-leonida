@@ -1,7 +1,7 @@
 /* Règles du 100 %. w = poids en %, n = objectif, tot = total, s = durée sur place estimée (secondes),
    ch = chapitre où ça se débloque, man = compteur saisi à la main. */
 const REQ = [
-  { k: 'story', c: 'Histoire et braquages', t: 'Histoire principale', w: 50, n: 100, man: 1, story: 1, h: 'Règle ton chapitre dans l\'onglet Tracer ou ici. Les 50 % sont complets au générique de fin.' },
+  { k: 'story', c: 'Histoire et braquages', t: 'Histoire principale', w: 50, n: 100, man: 1, story: 1, h: 'Règle ton chapitre dans l\'onglet Trajet ou ici. Les 50 % sont complets au générique de fin.' },
   { k: 'optional', c: 'Histoire et braquages', t: 'Missions facultatives', w: 6, n: 100, man: 1, h: 'Icônes violettes, et noires à lettres roses. Livraisons de Moses et Randy, labos et défis de pêche comptent aussi.' },
   { k: 'gang', c: 'Histoire et braquages', t: 'Opérations de gangs', w: 3, n: 39, s: 420, h: 'Il faut ramasser tous les objets de valeur clés de chaque lieu.' },
   { k: 'bank', c: 'Histoire et braquages', t: 'Banques', w: 2, n: 22, s: 240, ch: 3, h: 'Après « Enquête de solvabilité » (chapitre 3). Caisse et coffre à vider. Une grande banque exige aussi sa chambre forte.' },
