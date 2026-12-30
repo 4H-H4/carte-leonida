@@ -202,14 +202,19 @@ function waitOf(p, mode) {
     if (g === 2 && !TD.kenton) return 'Kenton indique ce site après sa dernière mission.';
     return g === 1 && miss && !TD.kenton ? 'Finis d\'abord les deux premières épaves (Ética Laxa et Noche), puis retourne voir Kenton.' : '';
   }
+  const st = STAGE.find(s => s[0].includes(p.id.slice(5))); if (p.k === 'race' && st && st[1].some(n => !has('race-' + n))) return st[2];
   return COND[p.id] && !(p.id === 'basketball-039' && mode === 'air') ? COND[p.id] : '';
 }
 /* drones : la troisième course d'un lieu s'ouvre quand les deux premières sont gagnées. Même endroit : on garde l'arrêt, dans le bon ordre */
 const trio = p => p.k === 'drone' ? [0, 1, 2].map(i => 'drone-race-' + String(Math.ceil(nth(p) / 3) * 3 - 2 + i).padStart(3, '0')) : null;
+/* courses : au même départ, chacune s'ouvre quand la précédente est courue */
+const SERIE = {}; for (const g of RACES) for (const n of g) SERIE['race-' + n] = g.map(n => 'race-' + n);
+const chain = p => trio(p) || SERIE[p.id] || null;
+const before = p => { const g = SERIE[p.id]; return g ? g.slice(0, g.indexOf(p.id)).find(i => !has(i)) : ''; };
 function inOrder(ids) {
   const o = [...ids];
-  for (const f of new Set(ids.filter(i => BY[i].k === 'drone').map(i => trio(BY[i])[0]))) {
-    const g = trio(BY[f]).filter(i => !has(i)), at = o.map((i, n) => g.includes(i) ? n : -1).filter(n => n >= 0); at.forEach((n, j) => { o[n] = g[j]; });
+  for (const f of new Set(ids.filter(i => chain(BY[i])).map(i => chain(BY[i])[0]))) {
+    const g = chain(BY[f]).filter(i => !has(i)), at = o.map((i, n) => g.includes(i) ? n : -1).filter(n => n >= 0); at.forEach((n, j) => { o[n] = g[j]; });
   }
   return o;
 }
@@ -226,6 +231,7 @@ function lockOf(p) {
   }
   if ((!ch || ch >= a) && waitOf(p)) return waitOf(p);
   if (p.k === 'drone' && trio(p)[2] === p.id && trio(p).some(i => i !== p.id && !has(i))) return 'S\'ouvre quand tu as battu le temps des deux premières courses, au même endroit.';
+  if (p.k === 'race' && (!ch || ch >= a) && before(p)) return 'S\'ouvre après la course « ' + BY[before(p)].n.replace(/^.*? - /, '') + ' », au même endroit.';
   return ch < a && a > 1 ? 'Se débloque au chapitre ' + a + (AFTER[p.r] && !(p.fl & 3 && p.r !== 'payday') ? ', après la mission ' + AFTER[p.r] : '') + '.' : b < 6 && ch ? 'À faire avant la fin du chapitre ' + b + '.' : '';
 }
 /* compteur court d'un objectif en plusieurs étapes : [fait, total, titre, précision] ; null si le lieu suffit à lui seul */
@@ -255,23 +261,22 @@ const pc = v => v >= 99.95 && v < 100 ? '99,9' : v.toFixed(v >= 100 ? 0 : 1).rep
 /* ---------- candidats pour l'itinéraire ---------- */
 const conf = (k, d) => val('c:' + k, d);
 function candidates(keys, mode) {
-  const ch = +val('ch', 0), C = [], Q = {}, note = new Set();
+  const ch = +val('ch', 0), C = [], Q = {}; let shut = 0;
   for (const k of keys) {
     const q = RQ[k], pma = k === 'meditation' && !TD.pma; if (!q) continue; let left = q.n - CNT[k]; if (left <= 0 && !pma) continue;
-    if (ch && q.ch && ch < q.ch) { note.add(q.t); continue; }
+    if (ch && q.ch && ch < q.ch) { shut++; continue; }
     let ps = (REQP[k] || []).filter(p => !has(p.id) && !(p.g && GF[p.g]));
     let v = q.w / q.n;
-    if (k === 'trophy') { ps = ps.filter(p => { const t = TR[trophyOf(p)]; if (TD[t.k]) return false; if (ch && t.ch > ch) { note.add(t.n); return false; } return true; }); left = ps.length; v = .3; }
+    if (k === 'trophy') { ps = ps.filter(p => { const t = TR[trophyOf(p)]; if (TD[t.k]) return false; if (ch && t.ch > ch) { shut++; return false; } return true; }); left = ps.length; v = .3; }
     const had = ps.length;
     ps = ps.filter(p => { const [a, b] = span(p); return (ch || 6) >= a && (ch || 6) <= b; });
     if (k === 'meditation') {
       const out = medPs().length;
       ps = ps.filter(p => p.id === LEARN ? medMissed() : p.g || medOpen() || medMissed());
-      if (out && !ps.some(p => !p.g)) note.add('Méditations en plein air');
-    } else if (k !== 'trophy' && ch < 6 && ps.length < had) note.add(q.t + ' (une partie)');
+      if (out && !ps.some(p => !p.g)) shut++;
+    } else if (k !== 'trophy' && ch < 6 && ps.length < had) shut++;
     /* ce qui attend une étape précédente ne se propose jamais ; les séries sont choisies avant, avec leurs pièces bloquées */
-    if (k === 'meditation' && !medMissed() && ps.some(p => p.id === LAST && waitOf(p))) note.add('l\'ascension, après les 8 autres méditations');
-    if (!q.sets) ps = ps.filter(p => !waitOf(p, mode));
+    if (!q.sets) { const was = ps.length; ps = ps.filter(p => !waitOf(p, mode)); if (ps.length < was) shut++; }
     if (pma) { left = ps.reduce((a, p) => a + unit(p, q), 0); if (!left) continue; }
     if (k === 'range') { ps = ps.filter(p => p.id === 'shooting-range-004' || p.id === 'shooting-range-014'); left = 2; v = .5; }
     if (k === 'game') { if ((REQP.game || []).some(p => has(p.id))) continue; left = 1; v = .25; }
@@ -288,7 +293,7 @@ function candidates(keys, mode) {
     Q[k] = left;
     for (const p of ps) C.push(cand(p, q, k, v * unit(p, q) * (shaky(p) ? .6 : 1), unit(p, q)));
   }
-  lastOf(C); return { C, Q, note: [...note] };
+  lastOf(C); return { C, Q, shut };
 }
 const shaky = p => !!(p.fl & 32) || val('sk:' + p.id, 0) > 0;
 /* l'ascension passe après les autres lieux encore à faire */
@@ -340,12 +345,12 @@ async function makeRoute() {
   if (!val('ch', '')) return ask('ch');
   if (!val('med1', '') && !medSure() && medLeft() && +val('ch', 0) > 1 && picked().includes('meditation')) return ask('med');
   const st = startPoint(), mode = conf('mode', 'car'), b = conf('time', 3600) / pace();
-  let { C, Q, note } = candidates(picked(), mode);
+  let { C, Q, shut } = candidates(picked(), mode);
   /* séance de rattrapage : elle ouvre toutes les autres, donc on commence par elle */
   let first = C.find(c => c.id === LEARN);
   if (first && b && !conf('what', null)) { C = C.filter(c => c.q !== 'meditation' || c === first); first = null; }
   if (first) C = C.filter(c => c !== first);
-  if (!C.length && !first) return toast(note.length ? 'Rien d\'accessible à ce chapitre pour ce choix.' : 'Plus rien à faire dans ce choix. Bravo !');
+  if (!C.length && !first) return toast(shut ? 'Rien de faisable pour l\'instant dans ce choix.' : 'Plus rien à faire dans ce choix. Bravo !');
   /* le grand tour voit tout ce qui sert encore au platine ; main = les objectifs choisis, null si aucun choix */
   const what = conf('what', null), way = !what || conf('way', 1), main = what && way ? C.map(c => c.id) : null, tour = way && (b || main) ? 1 : 0;
   if (main && C.length) {
@@ -365,15 +370,15 @@ async function makeRoute() {
     if (tok !== routeN) return;
     if (!r.ids.length) toast('Aucun objectif ne tient dans ce temps depuis ce départ. Essaie une durée plus longue.');
     else {
-      R = { rv: RV, ids: inOrder(r.ids), legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note, way: main ? r.ids.filter(i => !main.includes(i) && (!first || i !== first.id)) : null };
+      R = { rv: RV, ids: inOrder(r.ids), legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(b ? { tb: 1 } : {}), hold: held(mode), way: main ? r.ids.filter(i => !main.includes(i) && (!first || i !== first.id)) : null };
       shown = 60; $('body').scrollTop = 0; saveRoute(); fitRoute(); if (!wide()) pos('mid');
     }
   } catch (e) { toast('Le calcul a échoué. Réessaie avec moins d\'objectifs.'); }
   busyR = false; refresh();
 }
 /* version du calcul : un trajet gardé d'avant propose d'être refait. À augmenter quand les règles changent */
-const RV = 3;
-const saveRoute = () => setVal('route', R ? { rv: R.rv || 0, ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.way ? { way: R.way } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
+const RV = 4;
+const saveRoute = () => setVal('route', R ? { rv: R.rv || 0, ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.way ? { way: R.way } : {}), ...(R.hold ? { hold: R.hold } : {}), ...(R.tb ? { tb: 1 } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
 let routeAt = 0;
 /* tronçons d'un ordre déjà fixé. at = [rang, x, y, nom] : nouveau départ choisi en cours de route, avant l'arrêt de ce rang */
 async function legsOf(ids, mode, start, at) {
@@ -416,20 +421,35 @@ async function restoreRoute() {
   try {
     const ids = inOrder(ps.map(p => p.id)), at = ids.length === v.ids.length && v.at || null, legs = await legsOf(ids, v.mode, v.start, at);
     if (tok !== routeN) return;
-    R = { rv: v.rv, ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), note: [], way: v.way, buy: v.buy, fit: v.fit };
+    R = { rv: v.rv, ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), hold: v.hold || held(v.mode), tb: v.tb, way: v.way, buy: v.buy, fit: v.fit };
     refresh(); if (mixed()) await reorder();
   } catch (e) {}
 }
-/* l'ascension entre dans le trajet au moment où elle s'ouvre, et en sort si une séance est décochée */
-async function climb(was) {
-  const p = BY[LAST], w = waitOf(p); if (!!w === !!was || has(LAST)) return;
-  const cur = R, tok = routeN;
-  if (w) { if (R && R.ids.includes(LAST) && R.ids.length > 1) { try { const ids = R.ids.filter(x => x !== LAST), legs = await legsOf(ids, R.mode, R.start); if (R === cur && tok === routeN) { R = { ...R, ids, legs, at: null }; saveRoute(); refresh(); } } catch (e) {} } return; }
-  if (R && !R.ids.includes(LAST)) try {
-    const ids = [...R.ids, LAST], legs = await legsOf(ids, R.mode, R.start, R.at); if (R !== cur || tok !== routeN) return;
-    R = { ...R, ids, legs }; saveRoute(); refresh();
+/* objectifs à condition : absents du trajet tant qu'ils sont fermés, ajoutés seuls dès qu'ils s'ouvrent, retirés si on décoche ce qui les ouvrait */
+const GATED = () => PINS.filter(p => p.id === LAST || p.r === 'race' && STAGE.some(s => s[0].includes(p.id.slice(5))) || p.r === 'bret' || p.r === 'kenton');
+const held = mode => GATED().filter(p => waitOf(p, mode)).map(p => p.id);
+/* encore utile au compte, vu ce que le trajet prévoit déjà ? */
+function room(p, ids) {
+  if (p.id === LAST) return !TD.pma;
+  const q = RQ[p.r], ch = +val('ch', 0) || 6, [a, b] = span(p), plan = ids.map(i => BY[i]).filter(o => o.r === p.r && !has(o.id)); if (ch < a || ch > b) return false;
+  return q.sets ? plan.some(o => o.set === p.set) || new Set(plan.map(o => o.set)).size + CNT[p.r] < q.n : plan.length + CNT[p.r] < q.n;
+}
+async function gates() {
+  if (!R || R.buy || !R.hold || busyR || !roadsData) return;
+  const cur = R, tok = routeN, on = picked(), ids = R.ids.filter(i => has(i) || R.ids.length < 2 || !waitOf(BY[i], R.mode)), out = R.ids.length - ids.length, add = [];
+  for (const i of R.hold) {
+    const p = BY[i]; if (!p || has(i) || ids.includes(i) || waitOf(p, R.mode) || R.tb && i !== LAST || !on.includes(p.r) && !R.way || !room(p, ids)) continue;
+    /* là où le détour est le plus court, après le prochain arrêt ; l'ascension toujours en dernier */
+    const n = ids.findIndex(x => !doneStop(x)), end = ids.length - (ids[ids.length - 1] === LAST ? 1 : 0), D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y); let at = i === LAST || n < 0 ? ids.length : end, best = Infinity;
+    if (i !== LAST && n >= 0) for (let k = n + 1; k <= end; k++) { const a = BY[ids[k - 1]], b = BY[ids[k]], c = D(a, p) + (b ? D(p, b) - D(a, b) : 0); if (c < best) { best = c; at = k; } }
+    ids.splice(at, 0, i); add.push(p);
+  }
+  if (!out && !add.length) return;
+  try {
+    const legs = await legsOf(ids, cur.mode, cur.start, out ? null : cur.at); if (R !== cur || tok !== routeN) return; // le trajet a changé entre-temps : le prochain passage s'en charge
+    R = { ...cur, ids, legs, at: out ? null : cur.at, hold: [...new Set([...cur.hold, ...held(cur.mode)])] }; saveRoute(); refresh();
+    if (add.length) toast(add.some(p => p.id === LAST) ? '8/8 méditations ! L\'ascension du mont Kalaga est ajoutée à la fin de ton trajet.' : 'Ajouté à ton trajet : ' + add.map(p => p.n).slice(0, 2).join(', ') + (add.length > 2 ? '…' : ''));
   } catch (e) {}
-  toast('8/8 méditations ! L\'ascension du mont Kalaga est ouverte' + (R && R.ids.includes(LAST) ? ', ajoutée à la fin de ton trajet.' : '.'));
 }
 const doneStop = id => has(id) || R.skip[id];
 const nextI = () => R ? R.ids.findIndex(id => !doneStop(id)) : -1;
@@ -466,9 +486,8 @@ ${mode === 'car' && on.has('stunt') && what ? '<p class="mute" style="margin-top
   el.innerHTML = `<h2>${n < 0 ? 'Session terminée' : 'Ton itinéraire'}</h2>
 <div class="sum"><div><b>${R.ids.length - left.length}/${R.ids.length}</b><span>arrêts faits</span></div><div><b>${left.length ? dur(t) : '0 min'}</b><span>restant, estimé</span></div><div><b>${dist(m)}</b><span>${R.mode === 'air' ? 'à vol d\'oiseau' : 'de trajet'}</span></div></div>
 <div class="row"><button class="btn grow" id="redo" type="button">${ico('route')}Repartir d'ici</button><button class="btn grow" id="newr" type="button">Nouveau tracé</button></div><button class="btn wide" id="nums" type="button" style="margin-top:10px">${conf('nums', 0) ? 'Garder seulement les prochains numéros' : 'Voir tous les numéros sur la carte'}</button>
-${old2(n) ? `<div class="oldr"><b>Un meilleur trajet est possible</b><p>Celui-ci date d'avant les nouveaux calculs : objectifs variés en chemin, moins d'allers-retours, rien de bloqué.</p><button class="btn hot wide" id="fresh" type="button"${busyR ? ' disabled' : ''}>${busyR ? 'Calcul en cours' : 'Le recalculer d\'ici'}</button></div>` : ''}
+${old2(n) ? `<div class="oldr"><b>Un meilleur trajet est possible</b><p>Celui-ci date d'avant les nouveaux calculs : les courses pas encore ouvertes sont retirées, les autres sont dans le bon ordre.</p><button class="btn hot wide" id="fresh" type="button"${busyR ? ' disabled' : ''}>${busyR ? 'Calcul en cours' : 'Le recalculer d\'ici'}</button></div>` : ''}
 ${R.way ? `<p class="mute" style="margin-top:10px">${R.way.length ? `${R.ids.length - R.way.length} pour tes objectifs, ${R.way.length} ramassé${R.way.length > 1 ? 's' : ''} en chemin pour ne pas y revenir.` : 'Rien d\'autre d\'utile au platine près de ce trajet.'}</p>` : ''}
-${R.note && R.note.length ? `<p class="mute" style="margin-top:10px">Pas encore débloqué à ton chapitre : ${esc(R.note.join(', '))}.</p>` : ''}
 <ol class="stops">${R.ids.slice(0, shown).map((id, i) => { const p = BY[id], l = R.legs[i], k = KIND[p.k]; return `<li class="stop${doneStop(id) ? ' done' : ''}"><button type="button" class="go" data-pin="${id}"><span class="n" style="background:${k[1]}">${i + 1}</span><span><b>${esc(p.n)}</b><small>${R.way && R.way.includes(id) ? 'En chemin · ' : ''}${esc(k[0])} · ${dist(l.m)}, ${dur(l.t * pace())}</small></span></button><button type="button" class="tick" data-tick="${id}" aria-pressed="${has(id)}" aria-label="Marquer comme fait">${ico('check')}</button></li>`; }).join('')}</ol>
 ${R.ids.length > shown ? `<button class="btn big" id="more" type="button">Afficher la suite (${R.ids.length - shown})</button>` : ''}
 <p class="mute" style="margin-top:14px">Durées estimées avec des vitesses moyennes. Les routes viennent d'un tracé de la carte : fie-toi au jeu pour les sens uniques et les échangeurs.</p>`;
@@ -521,6 +540,8 @@ function drawTrack() {
 const helpKey = k => typeof HELP[k] === 'string' ? HELP[k] : HELP[k] ? k : '';
 const helpOf = p => p.k === 'trophy' || p.k === 'randy' || p.k === 'kittylab' || p.k === 'stranger' ? 't-' + trophyOf(p) : p.k in KIND && KIND[p.k][2] !== 'Hors platine' && helpKey(p.k) || helpKey(p.r);
 const helpBtn = (k, t) => k ? `<button type="button" class="btn${t === 'grow' ? ' wide' : ''}" data-help="${k}">${ico('help')}Comment faire</button>` : '';
+/* une ligne de défi, avec sa coche : la même dans Suivi et dans les fiches */
+const dfRow = d => `<div class="df"><span><b>${esc(d[1])}</b><small>${esc(d[2])}${d[3] ? ' <i>Difficile, à laisser pour la fin.</i>' : ''}</small></span><button type="button" class="tick" data-df="${d[0]}" aria-pressed="${!!val('df:' + d[0], 0)}" aria-label="${esc(d[1])}, réussi">${ico('check')}</button></div>`;
 const helpT = k => HELP[k].t || RQ[k].t;
 let helpFrom = null, helpList = false;
 function openHelp(k, back) {
@@ -533,7 +554,7 @@ function openHelp(k, back) {
     const row = x => `<button type="button" class="hit" data-help="${x}" data-back="1"><span class="grow"><b>${esc(helpT(x))}</b></span>${ico('next')}</button>`;
     d.innerHTML = `<div class="in">${head('Méthodes et astuces')}<div class="scroll"><h3>Trophées à faire en plus</h3>${TROPHY.filter(t => t.c === 'x').map(t => row('t-' + t.k)).join('')}${[...new Set(REQ.map(q => q.c))].map(c => `<h3>${c}</h3>` + REQ.filter(q => q.c === c && HELP[q.k]).map(q => row(q.k)).join('') + (c === 'Activités' ? EXTRA.map(row).join('') : '')).join('')}</div></div>`;
   } else {
-    d.innerHTML = `<div class="in">${head(helpT(k))}<div class="scroll">${ul('Pour débloquer', h.u, 'ul')}${ul('Méthode', h.m, 'ol')}${h.c ? `<h3>Commandes</h3><table><thead><tr><th>Action</th><th>PS5</th><th>Xbox</th></tr></thead><tbody>${h.c.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table>` : ''}${ul('Astuces', h.a, 'ul')}<p class="mute src">Résumé de plusieurs guides de joueurs, au 27 décembre 2026. Une mise à jour du jeu peut changer un détail.</p></div></div>`;
+    d.innerHTML = `<div class="in">${head(helpT(k))}<div class="scroll">${ul('Pour débloquer', h.u, 'ul')}${h.g ? `<h3>Pour le platine</h3><p>${esc(h.g)}</p>` : ''}${ul('Méthode', h.m, 'ol')}${h.c ? `<h3>Commandes</h3><table><thead><tr><th>Action</th><th>PS5</th><th>Xbox</th></tr></thead><tbody>${h.c.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table>` : ''}${ul('Astuces', h.a, 'ul')}${HELPDEF[k] ? `<h3>Défis en plus</h3><p class="mute">Facultatifs ici. Ils comptent parmi les 50 défis du trophée « Une dernière chose ». Coche ceux que tu as réussis.</p>${DF.filter(d => HELPDEF[k].includes(d[0])).sort((a, b) => HELPDEF[k].indexOf(a[0]) - HELPDEF[k].indexOf(b[0])).map(dfRow).join('')}` : ''}<p class="mute src">Résumé de plusieurs guides de joueurs, au 27 décembre 2026. Une mise à jour du jeu peut changer un détail.</p></div></div>`;
   }
   d.hidden = false; $('helpT').focus({ preventScroll: true });
 }
@@ -588,7 +609,7 @@ function more(q) {
   else h += `${q.k === 'challenge' ? '<p class="mute">Coche tes défis ci-dessous, ou règle juste le total. La carte garde le plus grand des deux.</p>' : ''}<div class="step"><button type="button" class="btn sq" data-step="-1" aria-label="Retirer">${ico('minus')}</button><input type="text" inputmode="numeric" id="num" aria-label="${esc(q.t)}" value="${nf(n)}"><button type="button" class="btn sq" data-step="1" aria-label="Ajouter">${ico('plus')}</button></div>${pins && !q.man ? '<p class="mute">Si tu en as déjà fait avant d\'utiliser la carte, règle le total ici.</p>' : ''}`;
   if (q.k === 'challenge') h += `<div class="seg" style="margin:4px 0 6px">${[[0, 'Tous'], [1, 'Restants']].map(o => `<button type="button" data-dleft="${o[0]}" aria-pressed="${+conf('dleft', 0) === o[0]}">${o[1]}</button>`).join('')}</div>` + Object.keys(DEFIS).map(c => {
     const L = DEFIS[c], f = L.filter(d => val('df:' + d[0], 0)).length, V = +conf('dleft', 0) ? L.filter(d => !val('df:' + d[0], 0)) : L;
-    return `<details class="dfs" data-dcat="${c}"${openD === c ? ' open' : ''}><summary>${c}<em>${f}/10</em></summary>${V.map(d => `<div class="df"><span><b>${esc(d[1])}</b><small>${esc(d[2])}${d[3] ? ' <i>Difficile, à laisser pour la fin.</i>' : ''}</small></span><button type="button" class="tick" data-df="${d[0]}" aria-pressed="${!!val('df:' + d[0], 0)}" aria-label="${esc(d[1])}, réussi">${ico('check')}</button></div>`).join('') || '<p class="mute">Tout est fait ici.</p>'}</details>`;
+    return `<details class="dfs" data-dcat="${c}"${openD === c ? ' open' : ''}><summary>${c}<em>${f}/10</em></summary>${V.map(dfRow).join('') || '<p class="mute">Tout est fait ici.</p>'}</details>`;
   }).join('');
   if (HELP[q.k]) h += `<div class="row helps">${helpBtn(q.k, 'grow')}${q.k === 'optional' ? `<button type="button" class="btn wide" data-help="fishing">${ico('fishing')}Pêche</button>` : ''}</div>`;
   if (pins) h += `<div class="row"><button type="button" class="btn grow" data-show="${q.k}">Voir sur la carte</button>${n < q.n ? `<button type="button" class="btn grow" data-trace="${q.from || q.k}">Tracer</button>` : ''}</div>`;
@@ -691,7 +712,7 @@ async function goTo(id) {
     const r = await solve({ start: [st.x, st.y], mode, cand: [{ id, x: p.x, y: p.y, s: 0, v: 1, q: 'go', w: 1, g: '' }], quotas: { go: 1 }, budget: 0 });
     if (tok === routeN && r.ids.length) {
       if (has(id)) setFound(id, false);
-      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note: [] };
+      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {} };
       saveRoute(); busyR = false; closeCard(); go('route'); if (!wide()) pos('peek'); map.stop(); fitRoute();
       return toast('Trajet depuis ' + st.n, old ? () => { R = old; saveRoute(); refresh(); fitRoute(); } : null);
     }
@@ -708,7 +729,7 @@ async function traceFit() {
     const r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: 0 });
     if (tok === routeN && r.ids.length) {
       for (const id of r.ids) if (has(id)) setFound(id, false);
-      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, note: [], fit: fitId, buy: Object.fromEntries(r.ids.map(i => [i, own[i]])) };
+      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, fit: fitId, buy: Object.fromEntries(r.ids.map(i => [i, own[i]])) };
       shown = 60; saveRoute(); busyR = false; go('route'); fitRoute(); if (!wide()) pos('mid'); return;
     }
     toast('Aucun chemin trouvé vers ces magasins.');
@@ -818,18 +839,11 @@ function where(p) {
   const b = m.d < 90 ? 'Tout près ' + deLa(m.l[0]) : m.d < 2600 ? `À ${dist(m.d)} ${dirOf(m.l[1], m.l[2], p.x, p.y)} ${deLa(m.l[0])}` : '';
   return p.wh = { a: a[0].toUpperCase() + a.slice(1), b };
 }
-const mini = p => `<button type="button" class="ov" data-far="${p.id}" aria-label="Situer sur toute la carte" style="background-image:url(${OV})"><i style="left:${(p.x - OVB[0]) / (OVB[2] - OVB[0]) * 100}%;top:${(p.y - OVB[1]) / (OVB[3] - OVB[1]) * 100}%"></i></button>`;
-let farOn = false;
-/* de loin, seuls les noms et le lieu choisi restent affichés */
-function calmMap() { if (ready) for (const l of ['dots', 'far', 'rep', 'ic', 'rep2']) map.setLayoutProperty(l, 'visibility', farOn ? 'none' : 'visible'); }
-function lookFar(p) {
-  farOn = !farOn; drawCard(); if (!map) return; calmMap();
-  map.easeTo({ center: LL(p.x, p.y), zoom: farOn ? 5.6 : 8.4, padding: pad(true), duration: calm ? 0 : 900 });
-}
+const mini = p => `<span class="ov" aria-hidden="true" style="background-image:url(${OV})"><i style="left:${(p.x - OVB[0]) / (OVB[2] - OVB[0]) * 100}%;top:${(p.y - OVB[1]) / (OVB[3] - OVB[1]) * 100}%"></i></span>`;
 let sel = null;
 function openPin(id, fly) {
   const p = BY[id]; if (!p) return;
-  sel = id; farOn = false; calmMap(); drawCard(); drawNext(); if (ready && !onMap(p)) paint();
+  sel = id; drawCard(); drawNext(); if (ready && !onMap(p)) paint();
   if (!wide()) pos('peek');
   if (fly && map) map.easeTo({ center: LL(p.x, p.y), zoom: Math.max(map.getZoom(), 8.4), padding: pad(true), duration: calm ? 0 : 700 });
   paintSel();
@@ -842,9 +856,9 @@ function drawCard() {
   const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : st ? '' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Repères' ? '' : 'Ne sert pas au platine';
   c.innerHTML = `<header>${OV ? mini(p) : dot(p.k)}<div><h2>${esc(p.n)}</h2><small class="kd"><i style="background:${k[1]}"></i>${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small>${OV ? `<p class="wh"><b>${esc(where(p).a)}</b>${where(p).b ? '<br>' + esc(where(p).b) : ''}</p>` : ''}</div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
 ${lockOf(p) ? `<p class="lock">${ico('lock')}<span>${esc(lockOf(p))}</span></p>` : ''}${st ? `<div class="step"><b class="fr">${frac(st)}</b><span><b>${esc(st[2])}</b>${st[3] ? `<small>${esc(st[3])}</small>` : ''}<span class="bar"><i style="width:${Math.min(100, st[0] / st[1] * 100)}%"></i></span></span></div>` : ''}${isDuo(p) ? `<div class="duo">${DUO.map(d => `<button type="button" data-duo="${d[0]}${p.id}" aria-pressed="${has(p.id) || !!val(d[0] + p.id, 0)}">${ico('check')}${d[1]}</button>`).join('')}</div>` : ''}${p.d ? `<p>${esc(p.d)}</p>` : ''}${p.fl & 32 && !has(p.id) ? '<p class="mute">Lieu signalé par des joueurs, que les autres relevés ne confirment pas : cherche dans les environs.</p>' : ''}${p.k === 'meditation' && !p.g && !has(p.id) && !medSure() && val('ch', '') !== '1' ? '<p><button type="button" class="link" data-ask="med">L\'option « Méditer » n\'apparaît pas ?</button></p>' : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${TD[tk] ? '<small>Trophée obtenu</small>' : ''}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
-<div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>`}${has(p.id) ? '' : `<button type="button" class="btn" data-find="${p.id}">${ico('aim')}Trouver le point</button>`}${R && R.ids[nextI()] === p.id ? `<button type="button" class="btn" data-skip="${p.id}">${ico('skip')}Passer</button>` : ''}<button type="button" class="btn" data-far="${p.id}">${farOn ? 'Voir de près' : 'Voir de loin'}</button><button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
+<div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${has(p.id) ? '' : 'hot'}" data-tick="${p.id}">${has(p.id) ? 'Marquer non fait' : 'Fait'}</button>`}${has(p.id) ? '' : `<button type="button" class="btn" data-find="${p.id}">${ico('aim')}Trouver le point</button>`}${R && R.ids[nextI()] === p.id ? `<button type="button" class="btn" data-skip="${p.id}">${ico('skip')}Passer</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpBtn(helpOf(p))}${p.fl & 16 ? `<a class="btn" target="_blank" rel="noopener" href="https://gta6.fbritoferreira.com/fr/l/${encodeURIComponent(p.id)}/">${ico('image')}Photo</a>` : ''}</div>`;
 }
-const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; farOn = false; calmMap(); $('card').hidden = true; drawNext(); if (P === 'peek') pos('peek', true); if (h) paint(); else paintSel(); };
+const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; $('card').hidden = true; drawNext(); if (P === 'peek') pos('peek', true); if (h) paint(); else paintSel(); };
 
 let toastT = 0, undo = null;
 function toast(t, fn) {
@@ -945,7 +959,7 @@ function placeLm() {
 }
 function openFind(id, again) {
   const p = BY[id]; if (!p || !map) return;
-  FP = id; FG = groupOf(id); awake(true); fpMarks = marksOf(p).slice(0, innerHeight < 640 ? 2 : 3); sel = null; farOn = false; calmMap(); $('card').hidden = true;
+  FP = id; FG = groupOf(id); awake(true); fpMarks = marksOf(p).slice(0, innerHeight < 640 ? 2 : 3); sel = null; $('card').hidden = true;
   if (is3d) { fp3 = true; set3d(false, true); }
   document.body.classList.add('finding'); $('find').hidden = false; drawFind(); paintSel(); paintFind();
   /* le repère le plus proche tient dans l'image quand il est assez près */
@@ -983,7 +997,7 @@ async function passIt(id) {
 }
 function toggle(id) {
   const on = !has(id), was = nextI(), p = BY[id], off = on && R && was >= 0 && R.ids.includes(id) && (lateR || R.ids[was] !== id), old = R;
-  const shut = waitOf(BY[LAST]); setFound(id, on); if (on) { learn(p); if (val('sk:' + id, 0)) setVal('sk:' + id, 0); } if (!on && isDuo(p)) DUO.forEach(d => setVal(d[0] + id, 0));
+  setFound(id, on); if (on) { learn(p); if (val('sk:' + id, 0)) setVal('sk:' + id, 0); } if (!on && isDuo(p)) DUO.forEach(d => setVal(d[0] + id, 0));
   if (R && R.buy && R.buy[id]) for (const k of R.buy[id]) setVal(k, on ? 1 : 0);
   if (p.r === 'range' && on) toast('Pense à saisir tes médailles d\'or dans Suivi.', () => { setFound(id, false); refresh(); });
   else toast(on ? 'Fait : ' + p.n + after(p) : 'Remis à faire', () => { setFound(id, !on); refresh(); });
@@ -992,7 +1006,6 @@ function toggle(id) {
   const n = nextI(); if (R && on && n >= 0 && n !== was && map && !wide() && !off) focusLeg(n);
   if (off && n >= 0) reorder(null, () => { setFound(id, false); if (old.buy && old.buy[id]) for (const k of old.buy[id]) setVal(k, 0); });
   if (R && on && n < 0 && was >= 0) toast('Session terminée. ' + headline() + '.');
-  if (isDuo(p)) climb(shut);
 }
 /* compteur à jour, juste après avoir coché */
 const after = p => { compute(); const s = stepOf(p); return s ? ' (' + frac(s) + ')' : ''; };
@@ -1110,9 +1123,8 @@ document.addEventListener('click', async e => {
   if (d.pass) return passIt(d.pass);
   if (d.gtick) return toggle(d.gtick);
   if (d.gdone) return groupDone();
-  if (d.far) return lookFar(BY[d.far]);
   if (d.goto) return goTo(d.goto);
-  if (d.df) { openD = b.closest('details').dataset.dcat; const k = 'df:' + d.df; setVal(k, val(k, 0) ? 0 : 1); return refresh(); }
+  if (d.df) { const o = b.closest('details'), k = 'df:' + d.df; if (o) openD = o.dataset.dcat; setVal(k, val(k, 0) ? 0 : 1); if (!o) b.setAttribute('aria-pressed', !!val(k, 0)); return refresh(); }
   if (d.dleft) { const o = document.querySelector('.dfs[open]'); openD = o ? o.dataset.dcat : ''; setConf('dleft', +d.dleft); return refresh(); }
   if (d.fit) { fitId = d.fit; drawFit(); $('body').scrollTop = 0; if (!wide()) pos('full'); return; }
   if (d.slot) return openPicker(+d.slot);
@@ -1193,7 +1205,7 @@ function refresh() {
   $('pct').firstElementChild.innerHTML = plat() ? ico('trophy') + TN + '/' + ALL : pc(TOTAL) + ' %'; $('pct').querySelector('i').style.width = (plat() ? TN / ALL * 100 : TOTAL) + '%';
   drawLost(); drawRoute(); drawNext(); drawTrack(); drawFit(); drawMapTab(); if (sel) drawCard(); if (FP) drawFind();
   if (P === 'peek') pos('peek', true);
-  paint(); cheer();
+  paint(); cheer(); gates();
 }
 
 /* ---------- carte ---------- */
@@ -1512,7 +1524,7 @@ async function initMap(base) {
       { id: 'acc', type: 'symbol', source: 'acc', minzoom: 7.5, layout: { 'icon-image': ['get', 'm'], 'icon-anchor': 'top', 'icon-allow-overlap': true, 'icon-ignore-placement': true } },
     ] },
   });
-  if (location.hostname === 'localhost') window.__m = map; // essais
+  if (location.hostname === 'localhost') { window.__m = map; window.__t = { BY, S, conf, lockOf, waitOf, LAST, pos, refresh, setFound, route: () => R }; } // essais
   map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
   map.getCanvas().addEventListener('webglcontextlost', () => { if (is3d) { setConf('3d', 0); setTimeout(() => location.reload(), 300); } });
   map.on('styleimagemissing', e => { const [a, n, c] = e.id.split('|'); if (a === 'n') badge(e.id, c, n, c === '0'); else if (a === 'a') flag(e.id, n); });

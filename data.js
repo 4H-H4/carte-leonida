@@ -78,6 +78,10 @@ const COND = {
   'card-vice-city-club-de-futbol-023': 'La cabane ne s\'ouvre qu\'après l\'énigme des deux e-mails, expliquée ci-dessous.',
   'basketball-039': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
 };
+// courses d'un même départ, dans l'ordre où elles s'ouvrent
+const RACES = [['048', '049'], ['004', '005'], ['007', '006'], ['003', '002'], ['039', '040'], ['042', '041'], ['045', '044', '043'], ['047', '046'], ['052', '053'], ['016', '017'], ['023', '022', '021', '020', '019', '018'], ['011', '012'], ['031', '030', '029', '028', '027'], ['034', '033', '032'], ['038', '037', '035']];
+// Gellhorn : les séries suivantes arrivent par SMS, un autre jour. [courses, à finir avant, phrase]
+const STAGE = [[['055', '034', '033', '032'], ['031', '030', '029', '028', '027'], 'S\'ouvre par SMS, après la présentation et les quatre premières courses du Gellhorn Raceway.'], [['038', '037', '035'], ['034', '033', '032'], 'S\'ouvre par SMS, après les courses de superbikes du Gellhorn Raceway.']];
 // épaves de Kenton : il en indique deux, puis trois quand tu retournes le voir, puis deux après sa dernière mission
 const WRECKS = [['Nuestra Señora de la Ética Laxa', 'Nuestra Señora de la Noche'], ['Urca de Cinco Torres', 'Nuestra Señora Lujuriosa', 'Urca de Santa Sierra'], ['Bobcat Dive Site', 'Belpoint Strait']];
 // mission qui débloque, quand elle est connue
