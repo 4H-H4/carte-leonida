@@ -199,7 +199,7 @@ svg.man{width:auto;display:block;overflow:visible}
 #find{position:absolute;inset:0;z-index:6;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between}#find[hidden]{display:none}
 #find header,#find section{pointer-events:auto;background:var(--bg);box-shadow:0 4px 22px #2c123133}
 #find header{display:flex;gap:12px;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;border-radius:0 0 20px 20px}
-#find header div{flex:1;min-width:0}#find h2{font-size:19px;line-height:1.2;margin:0;overflow-wrap:anywhere;outline:none}#find header small{color:var(--mute);font-size:15px}#find header .fr{font-size:24px}#find h2 small{display:block;font-weight:400;line-height:1.35;margin-top:3px}#find.see{align-items:stretch;padding:0;gap:0}
+#find header div{flex:1;min-width:0}#find h2{font-size:19px;line-height:1.2;margin:0;overflow-wrap:anywhere;outline:none}#find header small{color:var(--mute);font-size:15px}#find header .fr{font-size:24px}#find h2 small{display:block;font-weight:400;line-height:1.35;margin-top:3px}
 #find section{border-radius:22px 22px 0 0;padding:14px 16px calc(12px + env(safe-area-inset-bottom,0px));max-height:56%;overflow-y:auto;padding-bottom:0}
 #find ul{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:2px}#find li{display:flex;gap:12px;align-items:center;min-height:46px}
 #find li svg{flex:none;width:26px;height:26px;fill:none;stroke:var(--hot);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}#find li b{font-size:17px;font-weight:700;display:block;line-height:1.2}#find li small{color:var(--mute);font-size:14.5px}
@@ -225,6 +225,7 @@ h2.sec{margin-top:30px}
 .cats{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .cats button{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 13px 0 8px;border-radius:22px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-weight:600}
 .cats button[data-mall]{padding:0 16px}
+.cats em{font-style:normal;font-weight:500;font-size:13px;opacity:.62;margin-left:3px;font-variant-numeric:tabular-nums;white-space:nowrap}.kind em b{display:inline-block;min-width:48px;text-align:right;font-weight:600;color:var(--ink)}.kind[aria-pressed=false] em b{color:inherit}#mpct{margin-top:14px}
 .cats .dot{width:26px;height:26px;flex:none}.cats .dot svg{width:15px;height:15px}
 .cats button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .cats button[aria-pressed=mixed]{border-color:var(--ink)}
@@ -236,7 +237,7 @@ h2.sec{margin-top:30px}
 /* téléphone couché : panneau étroit à gauche, carte à droite */
 @media(orientation:landscape) and (max-height:520px){#sheet{right:auto;width:372px;border-radius:0 22px 0 0}#card{left:8px;right:auto;width:356px;max-height:calc(100% - var(--h) - 20px)}#top,#banner,#majBtn{left:384px}#load{left:372px;bottom:0}#toast{left:calc(50% + 186px);max-width:calc(100% - 396px)}#fltBtn{bottom:12px}}
 .races .dot[data-n]{position:relative}.races .dot[data-n]::after{content:attr(data-n);position:absolute;left:-5px;top:-5px;min-width:19px;height:19px;border-radius:10px;background:var(--bg);color:var(--ink);border:2px solid var(--hot);box-sizing:border-box;font:700 12px/15px Outfit,sans-serif;text-align:center}.races b em,#nextbar .races b em{font-style:normal;font-weight:500;font-size:13px;color:var(--mute);margin-left:7px;white-space:nowrap}.races button{padding-left:5px}
-#toast span{min-width:0;flex:1}#toast button{flex:none}
+#toast span{min-width:0;flex:1}#toast button,#toast .medal{flex:none}
 .fbtn.tri{grid-template-columns:auto auto 1fr;gap:8px}.fbtn.tri .btn{padding:0 14px;font-size:16.5px;white-space:nowrap}
 .mego{margin:0 0 6px;border:1px solid var(--line);border-radius:14px;padding:10px 14px}.mego .grow{flex:1}.mego small{display:block;color:var(--mute);font-size:14px}.mego svg{color:var(--mute)}
 #opts>summary small{margin-left:10px}
@@ -247,3 +248,5 @@ h2.sec{margin-top:30px}
 .mef{flex:none;padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}.mef .btn{width:100%;margin:0}
 .cam{margin:8px 0 12px}#meCam{margin-top:2px}.pic{margin:0 0 16px;padding:14px;border-radius:14px;background:var(--soft)}.pic>b{outline:none}.pic .mt:first-of-type{margin-top:8px}.pic .row{margin-top:12px}.pic .btn:not(.hot){background:var(--bg)}
 .mego.fly{margin:20px 0 0}
+
+.loot{white-space:pre-line}#nextbar .loot b,.races .loot b,.grp .loot b{display:inline;font-size:inherit}#nextbar .how.loot{display:block;overflow-y:auto;max-height:26vh;-webkit-overflow-scrolling:touch}

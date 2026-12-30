@@ -9,17 +9,17 @@ const REQ = [
   { k: 'payday', c: 'Histoire et braquages', t: 'Prêteurs sur salaire', w: 2, n: 7, s: 180, ch: 3, h: 'Après « Enquête de solvabilité » (chapitre 3). Prends l\'argent du guichet et le coffre à l\'arrière.' },
   { k: 'smash', c: 'Histoire et braquages', t: 'Smash \'n\' Grabs', w: 2, n: 34, tot: 35, s: 180, ch: 2, h: 'Prêteurs sur gages dès le chapitre 2, bijouteries au chapitre 3. Vide aussi le coffre du fond.' },
   { k: 'store', c: 'Histoire et braquages', t: 'Commerces braqués', w: 2, n: 50, tot: 91, s: 90, h: 'Menace le vendeur, prends la caisse et pars.' },
-  { k: 'narco', c: 'Histoire et braquages', t: 'Stupéfiants revendus', w: 2, n: 100000, man: 1, money: 1, h: 'Se remplit avec les gangs et les flamants à cocaïne.' },
+  { k: 'narco', c: 'Histoire et braquages', t: 'Stupéfiants revendus', w: 2, n: 100000, man: 1, money: 1, h: 'Se remplit avec les gangs et les flamants de blanche.' },
   { k: 'jewel', c: 'Histoire et braquages', t: 'Bijoux revendus', w: 2, n: 100000, man: 1, money: 1, h: 'Se remplit avec les bijouteries.' },
   { k: 'bills', c: 'Histoire et braquages', t: 'Billets marqués revendus', w: 2, n: 250000, man: 1, money: 1, h: 'Se remplit avec les banques et les prêteurs sur salaire.' },
   { k: 'cars', c: 'Histoire et braquages', t: 'Véhicules revendus', w: 2, n: 200000, man: 1, money: 1, h: 'La liste de Randy paie le mieux.' },
   { k: 'kenton', c: 'Exploration', t: 'Épaves de Kenton', w: 1, n: 5, tot: 7, s: 60, sets: 'kenton', h: 'Compte par épave complète. Rapporte ensuite les trésors à Kenton.' },
   { k: 'card', c: 'Exploration', t: 'Séries de cartes', w: 1, n: 15, tot: 18, s: 40, sets: 'card', h: 'Compte par série complète. Mieux vaut finir le chapitre 3 avant : certaines portes et conteneurs sont fermés.' },
-  { k: 'waink', c: 'Exploration', t: 'Lieux scannés WAiNK', w: 1, n: 100, tot: 108, s: 20, h: 'À pied, scanne avec le téléphone.' },
+  { k: 'waink', c: 'Exploration', t: 'Emplacements WAiNK', w: 1, n: 100, tot: 108, s: 20, h: 'À pied, scanne avec le téléphone.' },
   { k: 'underwater', c: 'Exploration', t: 'Découvertes sous-marines', w: 1, n: 33, s: 120, wet: 1, h: 'Prends un bateau et une tenue de plongée.' },
-  { k: 'magazine', c: 'Exploration', t: 'Magazines, livres et comics', w: 1, n: 30, tot: 34, s: 40, h: 'Un seul exemplaire de chaque titre suffit : cocher l\'un retire ses doubles de l\'itinéraire.' },
+  { k: 'magazine', c: 'Exploration', t: 'Magazines, livres et BD', w: 1, n: 30, tot: 34, s: 40, h: 'Un seul exemplaire de chaque titre suffit : cocher l\'un retire ses doubles de l\'itinéraire.' },
   { k: 'meditation', c: 'Exploration', t: 'Méditations', w: 1, n: 15, tot: 18, s: 240, u: 2, h: '8 lieux en plein air comptent double, une fois avec Jason et une fois avec Lucia. La séance chez Jason et l\'ascension comptent pour 1 chacune.' },
-  { k: 'flamingo', c: 'Exploration', t: 'Flamants à cocaïne', w: 1, n: 100, tot: 125, s: 15, h: 'Bec noir et blanc. Ceux au bec jaune sont de simples décorations.' },
+  { k: 'flamingo', c: 'Exploration', t: 'Flamants de blanche', w: 1, n: 100, tot: 125, s: 15, h: 'Bec noir et blanc. Ceux au bec jaune sont de simples décorations.' },
   { k: 'playlist', c: 'Exploration', t: 'Playlists uniques', w: 1, n: 2, s: 25, sets: 'playlist', h: 'Scanne toutes les affiches de chaque playlist.' },
   { k: 'style', c: 'Exploration', t: 'Styles découverts', w: 1, n: 70, tot: 79, s: 45, h: '45 magazines à scanner et 34 montres à ramasser.' },
   { k: 'race', c: 'Activités', t: 'Courses gagnées', w: 1, n: 30, tot: 40, s: 240 },
@@ -38,12 +38,14 @@ const REQ = [
   { k: 'animal', c: 'Découverte', t: 'Animaux étudiés', w: 1, n: 100, tot: 255, man: 1, h: 'Aux jumelles, sans les chasser. Chaque race de chien et de chat compte.' },
 ];
 const CARDSETS = { 'Vice City Flamingos': 24, 'Vice City Narcos': 24, 'Vice City Manatees': 24, 'Vice City Club De Futbol': 30, 'Liberty City Swingers': 24, 'Liberty City Penetrators': 24, 'Liberty City Wrath': 24, 'Los Santos Corkers': 24, 'Los Santos Panic': 24, 'Los Santos Pounders': 24, 'Backyard Wrestling': 12, 'Americas Next Top Hooker': 24, 'Delights': 18, 'Jack Of Hearts': 36, 'Nine1nine': 36, 'Legends Of Ratface': 36, 'Right Wing': 36, 'Ed Comics': 36 };
+// noms des séries dans le menu Progression
+const SETFR = { 'Vice City Club De Futbol': 'Vice City Club de Fútbol', 'Backyard Wrestling': 'Catch amateur', 'Americas Next Top Hooker': 'America\'s Next Top Hooker', 'Delights': 'Artistes du Delights', 'Jack Of Hearts': 'Danseuses du Jack of Hearts', 'Nine1nine': 'Danseuses du Nine1nine', 'Legends Of Ratface': 'Les légendes de Ratface', 'Right Wing': 'Right Wing : les héros de l\'Amérique', 'Ed Comics': 'Univers ED Comics' };
 // types de lieux : nom, couleur, groupe
 const KIND = {
   trophy: ['Lieux de trophées', '#b5179e', 'Trophées'], stranger: ['Inconnus à aider', '#5b6bd6', 'Trophées'], randy: ['Liste de Randy', '#c2571a', 'Trophées'],
   gang: ['Opérations de gangs', '#c8324a', 'Braquages'], bank: ['Banques', '#b8860b', 'Braquages'], payday: ['Prêteurs sur salaire', '#a8622a', 'Braquages'],
   smash: ['Smash \'n\' Grabs', '#e07b1a', 'Braquages'], store: ['Commerces', '#3d8fb5', 'Braquages'],
-  card: ['Cartes', '#d99a00', 'Objets'], flamingo: ['Flamants à cocaïne', '#ef5f9a', 'Objets'], waink: ['Scans WAiNK', '#3f9e52', 'Objets'],
+  card: ['Cartes', '#d99a00', 'Objets'], flamingo: ['Flamants de blanche', '#ef5f9a', 'Objets'], waink: ['Scans WAiNK', '#3f9e52', 'Objets'],
   magazine: ['Magazines et styles', '#9252c7', 'Objets'], bookswap: ['Échanges de livres', '#7a3fbe', 'Objets'], watch: ['Montres de luxe', '#6f7f8f', 'Objets'],
   playlist: ['Playlists uniques', '#d2583c', 'Objets'], underwater: ['Découvertes sous-marines', '#1f7fd0', 'Objets'], treasure: ['Trésors de Kenton', '#b98200', 'Objets'],
   hoop: ['Paniers de basket', '#ee7a12', 'Activités'], meditation: ['Méditations', '#2aa5c4', 'Activités'], race: ['Courses', '#0e9f7c', 'Activités'], medal: ['Défis de course', '#0b7f86', 'Activités'],
@@ -63,7 +65,7 @@ const AIRONLY = { bridge: 1, knife: 1 };
 // objectif du trajet : une catégorie à la fois. « arm » : armes à ramasser, hors décompte du platine
 const PRESET = [
   ['Tous les trophées', null], // tout ce qu'il reste, un coin de la carte après l'autre
-  ['Flamants à cocaïne', ['flamingo']], ['Cartes à collectionner', ['card']], ['Lieux WAiNK', ['waink']], ['Magazines et montres', ['magazine', 'style']], ['Affiches des playlists', ['playlist']], ['Sous l\'eau', ['underwater', 'kenton']],
+  ['Flamants de blanche', ['flamingo']], ['Cartes à collectionner', ['card']], ['Emplacements WAiNK', ['waink']], ['Magazines et montres', ['magazine', 'style']], ['Affiches des playlists', ['playlist']], ['Sous l\'eau', ['underwater', 'kenton']],
   ['Armes à ramasser', ['arm']], ['Commerces', ['store']], ['Bijouteries', ['smash']], ['Banques', ['bank', 'payday']], ['Gangs', ['gang']],
   ['Méditations', ['meditation']], ['Courses', ['race', 'medal']], ['Drones', ['drone']], ['Paniers de basket', ['hoop']], ['Cascades', ['stunt']], ['Billard et mini-golf', ['pool', 'golf']], ['Chasses de Bret', ['bret']],
 ];
