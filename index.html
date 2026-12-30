@@ -13,8 +13,8 @@
 <meta name="apple-mobile-web-app-title" content="GTA 6 100 %">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="maplibre-gl.css?v=804e6656">
-<link rel="stylesheet" href="style.css?v=804e6656">
+<link rel="stylesheet" href="maplibre-gl.css?v=a9605807">
+<link rel="stylesheet" href="style.css?v=a9605807">
 </head>
 <body>
 <div id="map" aria-label="Carte de Leonida"></div>
@@ -28,7 +28,9 @@
 <div id="banner" hidden><span>Touche la carte pour poser ton départ</span><button type="button" id="cancelPick">Annuler</button></div>
 <div id="load"><p>Chargement de Leonida</p><div><i></i></div></div>
 
+<button type="button" id="majBtn" hidden>Nouvelle version</button>
 <article id="card" hidden></article>
+<button type="button" id="fltBtn" hidden></button>
 <div id="find" role="dialog" aria-modal="true" aria-label="Trouver le point" hidden></div>
 <div id="help" class="modal" role="dialog" aria-modal="true" aria-labelledby="helpT" hidden></div>
 <div id="picker" class="modal" role="dialog" aria-modal="true" aria-labelledby="pickT" hidden></div>
@@ -40,25 +42,24 @@
   <div id="body">
     <div class="oldr" id="lost" hidden><b>Aucun trophée noté sur cet écran</b><p>Tes 31 trophées, tes compteurs et la fin de l'histoire sont gardés. Un appui les remet ici, sans rien effacer.</p><button class="btn hot wide" id="lostY" type="button">Remettre mes 31 trophées</button><button class="btn wide" id="lostN" type="button" style="margin-top:8px">Commencer à zéro</button></div>
     <section id="t-route"></section>
-    <section id="t-track" hidden></section>
+    <section id="t-track"></section>
     <section id="t-fit" hidden></section>
     <section id="t-map" hidden></section>
   </div>
   <nav id="tabs">
-    <button type="button" data-t="track">Suivi</button>
+    <button type="button" data-t="track" aria-pressed="true">Suivi</button>
     <button type="button" data-t="map">Carte</button>
-    <button type="button" data-t="route" aria-pressed="true">Trajet</button>
     <button type="button" data-t="fit">Vêtements</button>
   </nav>
 </main>
 
-<script src="maplibre-gl.js?v=804e6656"></script>
-<script src="icons.js?v=804e6656"></script>
-<script src="router.js?v=804e6656"></script>
-<script src="data.js?v=804e6656"></script>
-<script src="help.js?v=804e6656"></script>
-<script src="trophies.js?v=804e6656"></script>
-<script src="defis.js?v=804e6656"></script>
-<script src="app.js?v=804e6656"></script>
+<script src="maplibre-gl.js?v=a9605807"></script>
+<script src="icons.js?v=a9605807"></script>
+<script src="router.js?v=a9605807"></script>
+<script src="data.js?v=a9605807"></script>
+<script src="help.js?v=a9605807"></script>
+<script src="trophies.js?v=a9605807"></script>
+<script src="defis.js?v=a9605807"></script>
+<script src="app.js?v=a9605807"></script>
 </body>
 </html>
