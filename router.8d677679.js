@@ -391,7 +391,7 @@
     const settle = (L, M2, b) => {
       const Q = {}, X = L.map((p, i) => { if (!i) return p; Q['r' + i] = 1; return { ...p, q: 'r' + i, w: 1, v: 1, g: '' }; });
       const r = plan(X, M2, Q, Infinity), o = []; let T = 0;
-      for (let i = 1; i < r.length; i++) { T += M2[r[i - 1] * L.length + r[i]] + L[r[i]].s; if (T > b) break; o.push(L[r[i]]); }
+      for (let i = 1, a = 0; i < r.length; i++) { const d = M2[a * L.length + r[i]] + L[r[i]].s; if (T + d > b) continue; T += d; a = r[i]; o.push(L[a]); }
       return o;
     };
     const out = L => { say(.95); let prev = S; return { ids: L.map(p => p.id), legs: L.map(p => { const l = leg(prev, p, air); prev = p; return l; }) }; };
@@ -404,7 +404,7 @@
     const main = new Set(q.main || []), A = C.filter(c => main.has(c.id));
     if (!A.length) return start();
     const share = {}; for (let i = 1; i < g.length; i++) share[P[g[i]].id] = (M[g[i - 1] * n + g[i]] + (i + 1 < g.length ? M[g[i] * n + g[i + 1]] : 0)) / 2;
-    const base = run({ ...q, tour: 0, cand: q.cand.filter(c => main.has(c.id)), budget: budget < Infinity ? budget / 2 : 0 }); say(.75);
+    const base = run({ ...q, tour: 0, cand: q.cand.filter(c => main.has(c.id)), budget: budget < Infinity ? budget * (q.half || .5) : 0 }); say(.75);
     if (!base.ids.length) return start();
     const by = {}; C.forEach(c => by[c.id] = c);
     const B = base.ids.map(i => by[i]), near = [];
@@ -427,6 +427,7 @@
       if (b < 0) break;
       r.splice(at + 1, 0, b); inn.add(b); T += bd + L[b].s;
     }
+    if (budget < Infinity && T < budget * .9 && (q.half || .5) < 1) return tour({ ...q, half: (q.half || .5) + .25 }, S, C, air, budget, tick);
     const K = r.length, M3 = new Float32Array(K * K); for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) M3[i * K + j] = m(r[i], r[j]);
     const o = settle(r.map(i => L[i]), M3, Infinity);
     return out(o);

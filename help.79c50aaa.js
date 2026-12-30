@@ -82,7 +82,9 @@ const HELP = {
 const EXTRA = ['time', 'fishing', 'bridge', 'knife', 'basejump'];
 /* défis du jeu qu'on peut faire au même endroit : clés de defis.js */
 const HELPDEF = { hoop: ['sp2', 'sp0', 'sp4', 'sp7'], golf: ['sp1', 'sp5', 'sp9'], pool: ['sp3', 'sp6', 'sp8'], cars: ['cr2', 'cr8', 'cr9'], weapon: ['cm2', 'cm4', 'cm7'], fishing: ['su1', 'su3', 'su5', 'su8'], range: ['su2', 'su6'], race: ['ve2', 've8'], store: ['cr1', 'cr6'], waink: ['ex0'], underwater: ['ex4', 'ex7'], kenton: ['ex6'], card: ['ex2'], animal: ['su4'], vehicle: ['ve0'] };
+/* parmi eux, ceux qu'on réussit pendant un arrêt ordinaire */
+const SURPLACE = { hoop: ['sp2', 'sp0'], store: ['cr1'] };
 /* gestes simples : l'aide quitte la fiche du lieu dès que le joueur en a réussi trois. Elle reste dans Suivi, « Méthodes et astuces » */
 const BASIC = ['card', 'magazine', 'stylemag', 'watch', 'waink', 'flamingo', 'playlist', 'underwater', 'hoop', 'store', 'bridge', 'knife', 'stunt', 'basejump'];
 /* défis atteints d'après les coches de la carte : proposés, jamais cochés seuls */
-const REACH = { ex0: c => c.waink >= 4, ex4: c => c.underwater >= 25, ex3: c => c.vehicle + c.animal + c.weapon >= 100, su4: c => c.animal >= 20, ve0: c => c.vehicle >= 6 };
+const REACH = { ex0: c => c.waink >= 4, ex4: c => c.underwater >= 25, ex3: c => c.vehicle + c.animal + c.weapon >= 100, su4: c => c.animal >= 20, ve0: c => c.vehicle >= 6, sp7: c => c.hoop >= 100 };
