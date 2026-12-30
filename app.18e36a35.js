@@ -30,10 +30,11 @@ const has = id => S.f[id] > 0;
 const val = (k, d) => S.m[k] ? S.m[k][0] : d;
 /* avant d'écrire, on relit : une autre page ouverte a pu noter autre chose entre-temps */
 let mute = false;
+let full1 = 0; // dernière écriture refusée par le téléphone
 const localSave = () => {
   blend(parse(store(KEY))); const t = JSON.stringify(S);
-  try { localStorage.setItem(KEY, t); if (parse(store(KEY))) localStorage.setItem(BAK, t); }
-  catch (e) { if (!mute) { mute = true; setTimeout(() => toast('Ta progression ne peut pas s\'enregistrer ici. Quitte la navigation privée.'), 1500); } }
+  try { localStorage.setItem(KEY, t); full1 = 0; if (parse(store(KEY))) localStorage.setItem(BAK, t); }
+  catch (e) { full1 = 1; setTimeout(showSync); if (!mute) { mute = true; setTimeout(() => toast('Ta progression ne s\'enregistre plus sur ce téléphone. Copie-la dans Suivi, Sauvegarde.'), 1500); } }
 };
 addEventListener('storage', e => { if (e.key === KEY && e.newValue && blend(parse(e.newValue))) { refresh(); restoreRoute(); } }); // autre onglet : ses coches et son trajet
 let dirtyF = {}, dirtyM = {}, pushT = 0;
@@ -104,7 +105,7 @@ const SOLO = !!document.querySelector('link[rel=manifest]');
 const inApp = navigator.standalone === true || matchMedia('(display-mode:standalone)').matches;
 const iosTab = SOLO && !inApp && /iPhone|iPad/.test(navigator.userAgent);
 const addTip = () => iosTab && !Object.keys(S.f).length && !conf('tip', 0) ? `<div class="tip"><p><b>Avant de cocher quoi que ce soit</b>, ajoute la carte à ton écran d'accueil : bouton Partager de Safari, puis « Sur l'écran d'accueil ». Ouvre-la ensuite toujours par cette icône, car c'est là que ta progression sera gardée.</p><button type="button" class="btn wide" id="tipx">Rester dans Safari</button></div>` : '';
-const showSync = () => { const e = $('sync'); if (e) e.textContent = sync === 'ok' ? 'Enregistré et synchronisé entre tes appareils.' : sync === 'wait' ? 'Enregistré ici. Synchronisation en attente.' : SOLO ? 'Enregistré sur cet appareil seulement. Copie ta progression de temps en temps, dans Notes par exemple.' : 'Enregistré dans ce navigateur.'; };
+const showSync = () => { const e = $('sync'); if (e) e.textContent = full1 ? 'Non enregistré : le téléphone refuse. Copie ta progression ci-dessous, puis libère de la place.' : sync === 'ok' ? 'Enregistré et synchronisé entre tes appareils.' : sync === 'wait' ? 'Enregistré ici. Synchronisation en attente.' : SOLO ? 'Enregistré sur cet appareil seulement. Copie ta progression de temps en temps, dans Notes par exemple.' : 'Enregistré dans ce navigateur.'; };
 
 /* ---------- lieux et progression ---------- */
 let PINS = [], BY = {}, REQP = {}, SETP = {};
@@ -127,7 +128,8 @@ function setInfo(r, s) {
   for (const p of ps) { const g = p.g || p.id; u.add(g); if (has(p.id)) f.add(g); }
   const tot = r === 'card' ? CARDSETS[s] : u.size;
   const man = !!val('set:' + r + ':' + s, 0);
-  return { s, got: man ? tot : Math.min(f.size, tot), tot, ok: man || f.size >= tot, man, map: u.size };
+  const got = man ? tot : Math.min(f.size, tot), seen = Math.max(got, Math.min(tot, +val('sn:' + r + ':' + s, 0) || 0)); // seen : nombre lu dans le jeu, sans savoir lesquelles
+  return { s, got, seen, tot, ok: seen >= tot, man, map: u.size };
 }
 const setsOf = r => Object.keys(r === 'card' ? CARDSETS : SETP[r] || {}).map(s => setInfo(r, s));
 /* méditations : 8 lieux comptent double, la première séance et l'ascension comptent pour 1 */
@@ -267,7 +269,7 @@ function stepOf(p) {
   }
   if (t && !TD[k] && p.k !== 'arcade') {
     if (t.need) return [partsOf(t), t.need, 'Trophée « ' + t.n + ' »', 'Le trophée arrive à la fin.'];
-    if (p.k === 'randy' || p.k === 'kittylab') { const a = PINS.filter(x => x.k === p.k); return [a.filter(x => has(x.id)).length, a.length, 'Trophée « ' + t.n + ' »', p.k === 'randy' ? 'Termine aussi les missions de Randy.' : 'Tous les labos ne sont pas forcément nécessaires.']; }
+    if (p.k === 'randy' || p.k === 'kittylab') { const a = PINS.filter(x => x.k === p.k); return [a.filter(x => has(x.id)).length, p.k === 'kittylab' ? 15 : a.length, 'Trophée « ' + t.n + ' »', p.k === 'randy' ? 'Termine aussi les missions de Randy.' : 'Vers le 15e, Tyrone appelle Jason pour la dernière mission.']; }
   }
   if (!q || q.k === 'trophy') return null;
   if (p.set && q.sets) { const s = setInfo(q.k, p.set); return [s.got, s.tot, p.set, CNT[q.k] + '/' + q.n + ' ' + q.t.toLowerCase()]; }
@@ -347,10 +349,11 @@ const accOf = p => { const a = ACCESS[p.id]; return a && a.a ? [...a.a, ...(a.w 
 /* opérations de gangs : une ligne par « ? » de la carte du jeu */
 const loot = p => p.k === 'gang' && /^(Arme|Coffre|Montre|Véhicule)/.test(p.d || '');
 const say = (p, t) => loot(p) ? esc(t).replace(/^([^\n:]{3,70}?) : /gm, '<b>$1</b> : ') : esc(t);
-const hint = p => { if (loot(p)) return p.d.replace(/\nTenu par.*$/, ''); const a = ACCESS[p.id]; if (a) return a.t; if (GRP[p.id]) return leftOf(p.id).map(i => GRP[p.id].ids.indexOf(i) + 1 + '. ' + short(BY[i])).join(', '); if (FIND[p.k]) return p.d || '';
+const SNEAK = 'Pour « Vol furtif » : entre par la porte arrière, coupe images et alarme. Code du coffre : sur une note. Les vitrines seulement après le trophée.';
+const hint = p => { if (LINK[p.id] === 'sneak' && !TD.sneak) return SNEAK; if (loot(p)) return p.d.replace(/\nTenu par.*$/, ''); const a = ACCESS[p.id]; if (a) return a.t; if (GRP[p.id]) return leftOf(p.id).map(i => GRP[p.id].ids.indexOf(i) + 1 + '. ' + short(BY[i])).join(', '); if (FIND[p.k]) return p.d || '';
   const buy = (R && R.buy && R.buy[p.id] || []).map(k => k.slice(8).split('|')).filter(x => x[2]); if (buy.length) return 'À acheter : ' + buy.map(x => x[0] + ' (' + x[2] + ')').join(', ');
   /* tout ce qui aide sur place, sans les informations de fond ; coupé à une fin de phrase si c'est long */
-  const L = ((p.d || '').match(/[\s\S]+?(?:[.!?](?=\s|$)|$)/g) || []).filter(x => !/^\s*(Tenu par|Sécurité|Butin|Défi|Déverrouillé)/.test(x)); let t = L[0] || ''; for (const x of L.slice(1)) { if ((t + x).length > 170) break; t += x; }
+  const L = ((p.d || '').match(/[\s\S]+?(?:[.!?](?=\s|$)|$)/g) || []).filter(x => !/^\s*(Tenu par|Sécurité|Butin|Défi|En bonus|Déverrouillé)/.test(x)); let t = L[0] || ''; for (const x of L.slice(1)) { if ((t + x).length > 170) break; t += x; }
   t = t.trim() || p.d || ''; return t.length > 200 ? t.slice(0, 196).replace(/\s\S*$/, '') + '…' : t; };
 /* plongée : les objectifs sous l'eau trop profonds pour une seule respiration, et les trésors, qui demandent le détecteur donné avec la bouteille */
 const wet = p => p.k === 'underwater' || p.k === 'treasure', deep = p => p.k === 'treasure' || p.k === 'underwater' && !BREATH.includes(p.id);
@@ -474,7 +477,7 @@ async function makeRoute() {
     if (tok !== routeN) { busyR = false; return refresh(); }
     if (!r.ids.length) toast('Aucun chemin trouvé depuis ce départ. Choisis un autre point.');
     else {
-      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(only ? { only } : {}), hold: held(mode), ...(!only && catOf(what) ? { cat: catOf(what)[0] } : {}), way: main ? r.ids.filter(i => !main.includes(i) && (!first || i !== first.id)) : null };
+      R = { rv: RV, ch: String(val('ch', '')), ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(only ? { only } : {}), hold: held(mode), ...(!only && catOf(what) ? { cat: catOf(what)[0] } : {}), way: main ? r.ids.filter(i => !main.includes(i) && (!first || i !== first.id)) : null };
       ONLY = null; shown = SHOWN; $('body').scrollTop = 0; saveRoute(); fitRoute(); if (!wide()) pos('mid');
     }
   } catch (e) { toast('Le calcul a échoué. Réessaie avec moins d\'objectifs.'); }
@@ -490,8 +493,10 @@ async function traceOne(k) {
 /* repartir du dernier arrêt fait */
 function lastStart(o) { let l = null; o.ids.forEach(i => { if (full(i) && (!l || S.f[i] > S.f[l])) l = i; }); if (l) setStart([BY[l].x, BY[l].y, BY[l].n]); }
 /* version du calcul : un trajet gardé d'avant propose d'être refait. À augmenter quand les règles changent */
-const RV = 7;
-const saveRoute = () => setVal('route', R ? { rv: R.rv || 0, ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.only ? { only: R.only } : {}), ...(R.cat ? { cat: R.cat } : {}), ...(R.way ? { way: R.way } : {}), ...(R.hold ? { hold: R.hold } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null);
+const RV = 8;
+/* un trajet lancé depuis Vêtements (magasins des pièces, ou « Y aller ») vit dans cet onglet, jamais dans Suivi */
+const home0 = () => R && (R.buy || R.tb) ? 'fit' : 'track';
+const packR = R => R ? { rv: R.rv || 0, ...(R.ch ? { ch: R.ch } : {}), ...(R.prev ? { prev: packR(R.prev) } : {}), ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.only ? { only: R.only } : {}), ...(R.cat ? { cat: R.cat } : {}), ...(R.way ? { way: R.way } : {}), ...(R.hold ? { hold: R.hold } : {}), ...(R.tb ? { tb: 1 } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null, saveRoute = () => setVal('route', packR(R));
 let routeAt = 0;
 /* tronçons d'un ordre déjà fixé. at = [rang, x, y, nom] : nouveau départ choisi en cours de route, avant l'arrêt de ce rang */
 async function legsOf(ids, mode, start, at) {
@@ -543,7 +548,7 @@ async function restoreRoute() {
   try {
     const ids = collapse(ps.map(p => p.id)), at = ids.length === v.ids.length && v.at || null, legs = await legsOf(ids, v.mode, v.start, at);
     if (tok !== routeN) return;
-    R = { ...(v.only ? { only: v.only } : {}), ...(v.cat ? { cat: v.cat } : {}), rv: v.rv, ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), hold: v.hold ? collapse(v.hold) : held(v.mode), way: v.way && collapse(v.way).filter(i => ids.includes(i)), buy: v.buy, fit: v.fit };
+    R = { ...(v.tb ? { tb: 1 } : {}), ...(v.only ? { only: v.only } : {}), ...(v.cat ? { cat: v.cat } : {}), rv: v.rv, ...(v.ch ? { ch: v.ch } : {}), ...(v.prev && !v.prev.prev ? { prev: { ...v.prev, skip: Object.fromEntries((v.prev.skip || []).map(i => [i, 1])) } } : {}), ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), hold: v.hold ? collapse(v.hold) : held(v.mode), way: v.way && collapse(v.way).filter(i => ids.includes(i)), buy: v.buy, fit: v.fit };
     refresh(); if (mixed()) await reorder();
   } catch (e) {}
 }
@@ -558,7 +563,7 @@ function room(p, ids) {
 }
 async function gates() {
   if (!R || R.buy || !R.hold || busyR || !roadsData) return;
-  const cur = R, tok = routeN, on = picked(), ids = R.ids.filter(i => full(i) || R.ids.length < 2 || !waitOf(BY[i], R.mode) && !chancy(BY[i]) && !(BY[i].fl & 512)), out = R.ids.length - ids.length, add = [];
+  const cur = R, tok = routeN, on = picked(), ids = R.ids.filter(i => full(i) || R.ids.length < 2 || !waitOf(BY[i], R.mode) && !(+val('ch', 0) > span(BY[i])[1]) && !chancy(BY[i]) && !(BY[i].fl & 512)), out = R.ids.length - ids.length, add = [];
   for (const i of R.hold) {
     const p = BY[i]; if (!p || full(i) || ids.includes(i) || waitOf(p, R.mode) || !on.includes(p.r) && !R.way || !room(p, ids)) continue;
     /* là où le détour est le plus court, après le prochain arrêt ; l'ascension toujours en dernier */
@@ -574,7 +579,7 @@ async function gates() {
   } catch (e) {}
 }
 /* un lieu vu en passant : ajouté au trajet en cours, là où il coûte le moins de détour */
-const canAdd = p => !!R && !R.buy && !busyR && nextI() >= 0 && tab === 'track' && !isRep(p.k) && !full(p.id) && !lockOf(p) && !R.ids.includes(repOf(p.id));
+const canAdd = p => !!R && !R.buy && !busyR && nextI() >= 0 && !isRep(p.k) && !full(p.id) && !lockOf(p) && !R.ids.includes(repOf(p.id));
 async function addStop(id) {
   const p = BY[id] && BY[repOf(id)]; if (!p || !canAdd(p) || !roadsData) return; const cur = R, tok = routeN, ids = R.ids.slice(), n = nextI(), D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const end = ids.length - (ids[ids.length - 1] === LAST ? 1 : 0), done = ids.filter(full).sort((a, b) => S.f[a] - S.f[b]), last = done.length ? BY[done[done.length - 1]] : { x: cur.start[0], y: cur.start[1] }; let at = n, best = Infinity;
@@ -585,6 +590,11 @@ async function addStop(id) {
     R = { ...cur, ids, legs, ...(cur.way ? { way: [...cur.way, p.id] } : {}) }; if (R.skip[p.id]) delete R.skip[p.id]; saveRoute(); refresh();
     toast('Ajouté : arrêt ' + same().num[at], () => { R = cur; saveRoute(); refresh(); });
   } catch (e) { toast('Le calcul a échoué. Réessaie.'); }
+}
+/* « Y aller » n'est qu'un détour : une fois fait ou passé, le trajet d'avant revient */
+function resume() {
+  const o = R && R.prev; if (!o) return; if (o.legs) { R = o; return saveRoute(); }
+  setVal('route', { ...o, skip: Object.keys(o.skip || {}) }); R = null; restoreRoute();
 }
 const doneStop = id => full(id) || R.skip[id];
 const nextI = () => R ? R.ids.findIndex(id => !doneStop(id)) : -1;
@@ -618,9 +628,13 @@ const step2 = (a, b) => { const d = Math.hypot(a.x - b.x, a.y - b.y), f = floorO
 const SHORT = { card: 'Carte', watch: 'Montre', magazine: 'Magazine', waink: 'Scan WAiNK', flamingo: 'Flamant', underwater: 'Sous l\'eau', playlist: 'Affiche', store: 'Braquage', smash: 'Bijouterie', bookswap: 'Livres', hoop: 'Panier', knife: 'Couteau', gang: 'Gang' };
 const hereLeft = id => hereOf(id).filter(i => !doneStop(i));
 
-const old2 = n => n >= 0 && !R.buy && R.ids.length > 1 && (R.rv || 0) < RV;
+/* l'histoire a avancé, ou des totaux saisis rendent des arrêts inutiles : le trajet se propose à refaire */
+const extraN = () => { const N = {}; for (const i of R.ids) { const p = BY[i], q = RQ[p.r]; if (q && !q.sets && !doneStop(i) && !['trophy', 'meditation', 'bank', 'range', 'game'].includes(q.k)) N[q.k] = (N[q.k] || 0) + unit(p, q); } return Object.keys(N).reduce((a, k) => a + Math.max(0, N[k] - Math.max(0, RQ[k].n - CNT[k])), 0); };
+const moved = () => !!R.ch && R.ch !== String(val('ch', '')) || extraN() > 4;
+const old2 = n => n >= 0 && !R.buy && R.ids.length > 1 && ((R.rv || 0) < RV || moved());
 function drawRoute() {
-  const el = $('t-route');
+  const el = $('t-route'); el.hidden = tab !== 'track' && tab !== home0(); if (el.hidden) return;
+  if (R && tab !== home0()) { el.innerHTML = `<h2>Trajet</h2><button type="button" class="hit mego" data-t="route"><span class="grow"><b>Trajet vêtements en cours</b><small>${R.prev ? 'Le tien reprend juste après.' : 'Il est dans l\'onglet Vêtements.'}</small></span>${ico('next')}</button><button class="btn wide" id="newr" type="button">Arrêter le trajet</button>`; return; }
   if (!R) {
     const st = conf('start', home()), what = conf('what', null), mode = conf('mode', 'car');
     const list = routable(), on = new Set(picked());
@@ -648,19 +662,19 @@ ${mode === 'car' && on.has('stunt') && what ? '<p class="mute" style="margin-top
   const n = nextI(), left = R.ids.map((id, i) => i).filter(i => !doneStop(R.ids[i]));
   const m = left.reduce((a, i) => a + R.legs[i].m, 0);
   const heads = same().h.filter((h, i) => h === i), list = hid() && n >= 0 ? heads.filter(i => hereLeft(R.ids[i]).length) : heads;
-  el.innerHTML = `<h2>${busyR ? 'Calcul en cours' : n < 0 ? 'Trajet terminé' : 'Trajet' + (R.only ? ' : ' + esc(R.only.map(k => RQ[k].t).join(', ')) : R.cat ? ' : ' + esc(R.cat) : '')}</h2>
-<div class="sum"><div><b>${heads.length - heads.filter(i => hereLeft(R.ids[i]).length).length}/${heads.length}</b><span>arrêts faits</span></div><div><b>${dist(m)}</b><span>${R.mode === 'air' ? 'à vol d\'oiseau' : 'de route restante'}</span></div></div>
-${old2(n) ? `<div class="oldr"><b>Un meilleur trajet est possible</b><p>Celui-ci date d'avant les nouveaux calculs.</p><button class="btn hot wide" id="fresh" type="button"${busyR ? ' disabled' : ''}>${busyR ? 'Calcul en cours' : 'Le recalculer d\'ici'}</button></div>` : ''}
-${R.way ? `<p class="mute" style="margin-top:10px">${R.way.length ? `${R.ids.length - R.way.length} pour tes objectifs, ${R.way.length} ramassé${R.way.length > 1 ? 's' : ''} en chemin pour ne pas y revenir.` : 'Rien d\'autre d\'utile au platine près de ce trajet.'}</p>` : ''}
+  el.innerHTML = `<div class="rh"><h2>${busyR ? 'Calcul en cours' : n < 0 ? 'Trajet terminé' : R.buy ? 'Trajet vêtements' : 'Trajet' + (R.only ? ' : ' + esc(R.only.map(k => RQ[k].t).join(', ')) : R.cat ? ' : ' + esc(R.cat) : '')}</h2><button class="btn" id="newr" type="button">${n < 0 ? 'Nouveau trajet' : 'Arrêter'}</button></div>
+<div class="sum"><div><b>${heads.filter(i => hereOf(R.ids[i]).every(full)).length}/${heads.length}</b><span>arrêts faits</span></div><div><b>${dist(m)}</b><span>${R.mode === 'air' ? 'à vol d\'oiseau' : 'de route restante'}</span></div></div>
+${old2(n) ? `<div class="oldr"><b>Un meilleur trajet est possible</b><p>${(R.rv || 0) < RV ? 'Celui-ci date d\'avant les nouveaux calculs.' : 'Ton avancée a changé depuis celui-ci.'}</p><button class="btn hot wide" id="fresh" type="button"${busyR ? ' disabled' : ''}>${busyR ? 'Calcul en cours' : 'Le recalculer d\'ici'}</button></div>` : ''}
+${n < 0 && R.ids.some(i => !full(i)) ? `<p class="mute" style="margin-top:10px">${(k => k > 1 ? k + ' arrêts passés restent à faire : « Repartir d\'ici » les remet.' : '1 arrêt passé reste à faire : « Repartir d\'ici » le remet.')(heads.filter(i => !hereOf(R.ids[i]).every(full)).length)}</p>` : ''}${R.way ? `<p class="mute" style="margin-top:10px">${R.way.length ? `${R.ids.length - R.way.length} pour tes objectifs, ${R.way.length} ramassé${R.way.length > 1 ? 's' : ''} en chemin pour ne pas y revenir.` : 'Rien d\'autre d\'utile au platine près de ce trajet.'}</p>` : ''}
 <ol class="stops">${list.slice(0, shown).map(i => { const id = R.ids[i], p = BY[id], l = R.legs[i], k = KIND[p.k], H = hereOf(id); if (H.length > 1) return `<li class="stop${hereLeft(id).length ? '' : ' done'}"><button type="button" class="go" data-pin="${hereLeft(id)[0] || id}"><span class="n" style="background:${k[1]}">${same().num[i]}</span><span><b>${H.map(x => esc(nom(BY[x]))).join(' + ')}</b><small>${H.length} objectifs ici · ${dist(l.m)}</small></span></button><button type="button" class="tick" data-here="${id}" aria-pressed="${H.every(full)}" aria-label="Tout marquer comme fait">${ico('check')}</button></li>`; return `<li class="stop${doneStop(id) ? ' done' : ''}"><button type="button" class="go" data-pin="${id}"><span class="n" style="background:${k[1]}">${same().num[i]}</span><span><b>${esc(nom(p))}</b><small>${R.way && R.way.includes(id) ? 'En chemin · ' : ''}${GRP[id] ? leftOf(id).length ? leftOf(id).length + ' course' + (leftOf(id).length > 1 ? 's' : '') + ' à faire' : 'Tout est fait' : esc(k[0])} · ${dist(l.m)}</small></span></button><button type="button" class="tick" data-tick="${id}" aria-pressed="${full(id)}" aria-label="Marquer comme fait">${ico('check')}</button></li>`; }).join('')}</ol>
 ${list.length > shown ? `<button class="btn big" id="more" type="button">Afficher la suite (${list.length - shown})</button>` : ''}${list.length < heads.length || !hid() && heads.some(i => !hereLeft(R.ids[i]).length) ? `<button type="button" class="link" id="hidef2">${hid() ? 'Voir les arrêts faits' : 'Cacher les arrêts faits'}</button>` : ''}
-<div class="row" style="margin-top:12px"><button class="btn grow" id="redo" type="button">${ico('route')}Repartir d'ici</button><button class="btn grow" id="newr" type="button">Nouveau trajet</button></div>${n < 0 && TN < ALL - 1 ? `<button class="btn hot wide" data-reste="1" type="button" style="margin-top:10px">Trophées restants : ${ALL - 1 - TN}</button>` : ''}<button class="btn wide" id="nums" type="button" style="margin-top:10px">${conf('nums', 0) ? 'Garder seulement les prochains numéros' : 'Voir tous les numéros sur la carte'}</button>
+<div class="row" style="margin-top:12px"><button class="btn grow" id="redo" type="button">${ico('route')}Repartir d'ici</button></div>${n < 0 && TN < ALL - 1 ? `<button class="btn hot wide" data-reste="1" type="button" style="margin-top:10px">Trophées restants : ${ALL - 1 - TN}</button>` : ''}<button class="btn wide" id="nums" type="button" style="margin-top:10px">${conf('nums', 0) ? 'Garder seulement les prochains numéros' : 'Voir tous les numéros sur la carte'}</button>
 <p class="mute" style="margin-top:12px">Fie-toi au jeu pour les sens uniques.</p>`;
 }
 let fineOpen = false, optOpen = false;
 function drawNext() {
   const b = $('nextbar'), i = nextI();
-  if (i < 0 || tab !== 'track' || sel && hereOf(R.ids[i]).includes(sel) && !wide()) { b.hidden = true; return; } // la fiche ouverte dit déjà tout de cet arrêt
+  if (i < 0 || tab !== home0() || sel && hereOf(R.ids[i]).includes(sel) && !wide()) { b.hidden = true; return; } // la fiche ouverte dit déjà tout de cet arrêt
   const p = BY[R.ids[i]], st = stepOf(p), H = hereLeft(p.id), l = R.legs[same().h[i]], multi = H.length > 1, dive = hereOf(p.id).some(x => tankStop(R.ids, R.ids.indexOf(x))) ? tankBtn(H) : '';
   b.hidden = false;
   b.innerHTML = multi ? `<button type="button" class="go" data-pin="${p.id}"><span class="nh"><b>${same().num[i]}. <em>${H.length} objectifs ici</em></b><small>${dist(l.m).replace(' ', '\u00a0')}${LABELS.length ? ' · ' + esc(where(p).a) : ''}</small></span></button><button type="button" class="btn sq" data-find="${p.id}" aria-label="Trouver le point">${ico('aim')}</button><button type="button" class="btn hot" data-here="${p.id}">Tout fait</button>${dive}${hereList(hereOf(p.id), 1)}`
@@ -699,7 +713,7 @@ function drawTrack() {
 <p class="mute" style="margin-top:10px">Le platine la demande en entier, avec le trophée « Une longue route ». Total calculé au prorata, le jeu peut arrondir autrement.</p>` +
     (line => { const L = hid() ? REQ.filter(q => CNT[q.k] < q.n) : REQ, F = REQ.filter(q => !L.includes(q)); return L.map(q => line(q, 1)).join('') + (F.length ? `<details class="tg" id="tg-fin"${tOpen.fin ? ' open' : ''}><summary><span>Déjà terminé</span><em>${F.length}</em></summary>${F.map(q => line(q)).join('')}</details>` : ''); })((q, head) => {
       const n = CNT[q.k], ok = n >= q.n, h = head && q.c !== c ? `<h3>${c = q.c}</h3>` : '', u = q.money ? ' $' : q.story ? ' %' : '';
-      return `${h}<div class="req${ok ? ' ok' : ''}"><button type="button" data-req="${q.k}" aria-expanded="${openReq === q.k}"><span><b>${esc(q.t)}</b><small>vaut ${q.w} %</small></span><span class="c">${nf(n)}${u} / ${nf(q.n)}${u}</span><span class="bar"><i style="width:${Math.min(100, n / q.n * 100)}%"></i></span></button>${openReq === q.k ? more(q) : ''}</div>`;
+      return `${h}<div class="req${ok ? ' ok' : ''}"><button type="button" data-req="${q.k}" aria-expanded="${openReq === q.k}"><span><b>${esc(q.t)}</b><small>${pct(n, q.n)} % fait</small></span><span class="c">${nf(n)}${u} / ${nf(q.n)}${u}</span><span class="bar"><i style="width:${Math.min(100, n / q.n * 100)}%"></i></span></button>${openReq === q.k ? more(q) : ''}</div>`;
     }) + `<h3>Sauvegarde</h3><p class="mute" id="sync"></p>
 <details id="bk"><summary>Copier ou restaurer ma progression</summary><textarea id="bkt" aria-label="Sauvegarde" placeholder="Colle ici ta sauvegarde"></textarea><div class="row" style="margin-top:8px"><button class="btn grow" type="button" id="bkc">${ico('copy')}Copier</button><button class="btn grow" type="button" id="bkr">Restaurer</button></div></details>
 <p class="mute" style="margin-top:18px">Projet de fan, sans lien avec Rockstar Games. Lieux et routes : <a href="https://github.com/fbritoferreira/gta6" style="color:inherit">Open GTA 6 Map (fbritoferreira)</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" style="color:inherit">CC BY 4.0</a>, données modifiées. Bâtiments, piscines et pontons : <a href="https://map.gtadb.org" style="color:inherit">GTADB et ses contributeurs</a>, CC BY 4.0, données modifiées. Altitudes de repère : <a href="https://jeanropke.github.io/GTAVIMap/" style="color:inherit">GTAVIMap (jeanropke)</a>. Trophées recoupés entre PowerPyx et ProgressBar, au 27 décembre 2026. Icônes Lucide, carte MapLibre, lecture des photos Tesseract.js (Apache 2.0).</p>`;
@@ -707,7 +721,7 @@ function drawTrack() {
 }
 /* ---------- aide par activité ---------- */
 const helpKey = k => typeof HELP[k] === 'string' ? HELP[k] : HELP[k] ? k : '';
-const helpOf = p => p.k === 'magazine' && p.r === 'style' ? 'stylemag' : p.k === 'trophy' || p.k === 'randy' || p.k === 'kittylab' || p.k === 'stranger' ? 't-' + trophyOf(p) : p.k in KIND && KIND[p.k][2] !== 'Hors platine' && helpKey(p.k) || helpKey(p.r);
+const helpOf = p => LINK[p.id] === 'sneak' && !TD.sneak ? 't-sneak' : p.k === 'magazine' && p.r === 'style' ? 'stylemag' : p.k === 'trophy' || p.k === 'randy' || p.k === 'kittylab' || p.k === 'stranger' ? 't-' + trophyOf(p) : p.k in KIND && KIND[p.k][2] !== 'Hors platine' && helpKey(p.k) || helpKey(p.r);
 const helpBtn = (k, t, n, at) => k ? `<button type="button" class="btn${t === 'grow' ? ' wide' : ''}" data-help="${k}"${at ? ` data-at="${at}"` : ''}>${ico('help')}${n || 'Comment faire'}</button>` : '';
 /* plusieurs objectifs au même endroit : une aide par activité, à son nom */
 const known = k => BASIC.includes(k) && ((RQ[k] ? CNT[k] >= 3 : 0) || PINS.filter(p => helpOf(p) === k && has(p.id)).length >= 3);
@@ -758,30 +772,48 @@ function drawMe() {
   const d = $('help'), y = d.querySelector('.scroll') && !d.hidden && d.querySelector('.me') ? d.querySelector('.scroll').scrollTop : 0, ch = String(val('ch', '')), L = TROPHY.filter(t => t.c !== 'h' && t.k !== 'road' && (TD[t.k] || !t.ch || !+ch || t.ch <= +ch));
   d.innerHTML = `<div class="in me"><header><h2 id="helpT" tabindex="-1">Où en es-tu ?</h2><button type="button" class="btn sq" id="hx" aria-label="Fermer">${ico('x')}</button></header><div class="scroll">
 <h3>Chapitre</h3><div class="mech">${CH.slice(1).map(c => `<button type="button" data-mech="${c[0]}" aria-pressed="${c[0] === ch}" aria-label="${esc(c[1])}">${c[0] === '6' ? 'Fini' : c[0]}</button>`).join('')}</div>
-<div class="meh"><h3>Trophées obtenus</h3><b id="meN"></b></div><button type="button" class="btn wide" id="meCam">${ico('image')}Lire des photos de ma liste</button><p class="mute cam" id="meSay" aria-live="polite">Une photo nette de la liste sur ta console, écran par écran. Rien ne quitte ton téléphone.</p><input type="file" id="meFile" accept="image/*" multiple hidden>${L.map(t => `<button type="button" class="mt" data-met="${t.k}" aria-pressed="${!!TD[t.k]}"><span>${esc(t.n)}</span><i>${ico('check')}</i></button>`).join('')}
+<div class="meh"><h3>Trophées obtenus</h3><b id="meN"></b></div><button type="button" class="btn wide" id="meCam">${ico('image')}Lire mes photos</button><p class="mute cam" id="meSay" aria-live="polite">Ta liste de trophées, ou Progression, Statistiques, « Progression à 100 % » : quatre photos en descendant, nettes et de près. Rien ne quitte ton téléphone.</p><input type="file" id="meFile" accept="image/*" multiple hidden>${L.map(t => `<button type="button" class="mt" data-met="${t.k}" aria-pressed="${!!TD[t.k]}"><span>${esc(t.n)}</span><i>${ico('check')}</i></button>`).join('')}
 <details id="meTot"${meOpen ? ' open' : ''}><summary>Totaux du menu Progression</summary><p class="mute">Le jeu ne dit pas lesquels sont faits. Sur place, touche « Déjà fait ».</p>${TOT.map(k => RQ[k]).map(q => `<label class="mq"><span>${esc(q.t)}</span><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" data-meq="${q.k}" value="${CNT[q.k] || ''}" placeholder="0"><em>/ ${nf(q.n)}</em></label>`).join('')}</details>
 </div><div class="mef"><button type="button" class="btn hot big" id="meOk">${R ? 'Terminé' : 'Voir mon trajet'}</button></div></div>`;
   $('meN').textContent = TN + '/' + ALL; d.hidden = false; d.querySelector('.scroll').scrollTop = y;
 }
-/* photos de la liste des trophées : lues ici même, proposées, jamais notées sans accord */
-let reading = 0;
+/* photos de la liste des trophées ou du menu Progression : lues ici même, proposées, jamais notées sans accord */
+let reading = 0, READ = [];
+/* ligne à prendre sur une page : la seule, la somme, les courses gagnées (jamais plus que les essayées) ou « Terminées » */
+const PICK = { one: F => F.length ? F[0].n : null, low: F => F.length > 1 ? Math.min(...F.map(f => f.n)) : null, sum: (F, t) => { let s = 0; for (const k of t) { const m = F.filter(f => f.t === k); if (m.length !== 1) return null; s += m[0].n; } return s; }, last: (F, t) => { const m = F.filter(f => t.includes(f.t)); return m.length === 3 ? m[2].n : m.length ? (m.find(f => /entier/.test(f.l)) || {}).n ?? null : null; }, end: F => { const m = F.filter(f => /termin/.test(f.l)); return m.length === 1 ? m[0].n : F.length === 2 || F.length === 3 ? F[1].n : null; } };
+const lines = () => LINES.map(([name, k]) => ({ name, k, n: RQ[k].n }));
+const pages = () => [...PAGES.map(([n, r, t, how, v]) => ({ n, t: v ? [...t, v] : t, q: [{ r, pick: F => PICK[how || 'one'](F, t) }, ...v ? [{ r: 'vault', pick: F => PICK.one(F.filter(f => f.t === v)) }] : []] })), ...Object.keys(CARDSETS).map(s => ({ n: SETFR[s] || s, set: s, t: [CARDSETS[s]], q: [{ r: 'card', pick: PICK.one }] }))];
+/* une rubrique en plusieurs pages (WAiNK, cascades, courses, gangs, braquages) : chaque page est retenue, le total est leur somme */
+const pagesOf = r => PAGES.filter(p => r === 'vault' ? p[4] : p[1] === r), partKey = (r, n) => 'sn:p:' + r + ':' + n;
+function gains(T) {
+  const best = new Map(); for (const t of T) { const k = t.r + (t.whole ? '' : t.page.n), o = best.get(k); if (!o || t.n > o.n) best.set(k, t); }
+  const out = [], by = {}; for (const t of best.values()) { if (t.page.set) { if (t.n > setInfo('card', t.page.set).seen) out.push({ name: t.page.n, n: t.n, of: t.page.t[0], put: () => setVal('sn:card:' + t.page.set, t.n) }); } else (by[t.r] = by[t.r] || []).push(t); }
+  for (const r in by) {
+    const w = by[r].find(t => t.whole); if (w) { const q = RQ[r]; if (w.n > CNT[r]) out.push({ name: q.t, n: w.n, of: q.n, put: () => setCount(q, w.n) }); continue; }
+    const q = RQ[r], P = pagesOf(r), L = by[r], many = P.length > 1, sum = P.reduce((a, p) => { const t = L.find(t => t.page.n === p[0]); return a + Math.max(t ? t.n : 0, many ? +val(partKey(r, p[0]), 0) || 0 : 0); }, 0);
+    if (sum > CNT[r]) out.push({ name: q.t, n: Math.min(sum, max(q)), of: max(q), put: () => { if (many) for (const t of L) setVal(partKey(r, t.page.n), t.n); setCount(q, sum); } });
+    else if (many) for (const t of L) if (t.n > (+val(partKey(r, t.page.n), 0) || 0)) setVal(partKey(r, t.page.n), t.n);
+  }
+  return out;
+}
 async function readPics(files) {
-  const say = t => { const e = $('meSay'); if (e) e.textContent = t; }, run = ++reading, live = () => run === reading && !$('help').hidden && $('help').querySelector('.me'); if (!files.length) return;
+  const say = t => { const e = $('meSay'); if (e) e.textContent = t; }, run = ++reading, live = () => run === reading && !$('help').hidden && $('help').querySelector('.me'), s = n => n > 1 ? 's' : ''; if (!files.length) return;
   $('meCam').disabled = true; say('Préparation de la lecture…');
   try {
     if (!window.lirePhotos) await new Promise((ok, no) => { const e = document.createElement('script'); e.src = fi('lire.js'); e.onload = ok; e.onerror = no; document.head.append(e); });
-    const got = await lirePhotos(files, TROPHY, (i, n) => say(n > 1 ? `Lecture de la photo ${i} sur ${n}…` : 'Lecture de la photo…'), () => !live()); if (!live()) return;
-    const on = TROPHY.filter(t => got[t.k]), add = on.filter(t => !TD[t.k]);
-    if (!add.length) return say(on.length ? `${on.length} trophée${on.length > 1 ? 's' : ''} lu${on.length > 1 ? 's' : ''}, déjà noté${on.length > 1 ? 's' : ''}.` : 'Aucun trophée obtenu n\'a pu être lu. Cadre bien la liste, sans reflet, ou touche tes trophées ci-dessous.');
-    const box = document.createElement('div'); box.className = 'pic'; box.innerHTML = `<b tabindex="-1">${add.length} trophée${add.length > 1 ? 's' : ''} lu${add.length > 1 ? 's' : ''}. Décoche s'il y a une erreur.</b>${add.map(t => `<button type="button" class="mt" data-pic="${t.k}" aria-pressed="true"><span>${esc(t.n)}</span><i>${ico('check')}</i></button>`).join('')}<div class="row"><button type="button" class="btn grow" id="picNo">Annuler</button><button type="button" class="btn hot grow" id="picOk">Ajouter</button></div>`;
-    say(''); $('meSay').after(box); box.scrollIntoView({ block: 'nearest' }); box.firstChild.focus({ preventScroll: true });
+    const got = await lirePhotos(files, TROPHY, (i, n) => say(n > 1 ? `Lecture de la photo ${i} sur ${n}…` : 'Lecture de la photo…'), () => !live(), pages(), lines()); if (!live()) return;
+    const T = got.totaux, on = TROPHY.filter(t => got[t.k]), add = on.filter(t => !TD[t.k]), miss = got.rates.length ? (got.rates.length > 3 ? ` ${got.rates.length} lignes pas lues.` : ` Pas lu : ${got.rates.join(', ')}.`) + ' Reprends de plus près.' : ''; READ = gains(T);
+    if (!add.length && !READ.length) return say((on.length ? `${on.length} trophée${s(on.length)} lu${s(on.length)}, déjà noté${s(on.length)}.` : T.length ? `${T.length} total${T.length > 1 ? 's' : ''} lu${s(T.length)}, déjà noté${s(T.length)}.`.replace('totals', 'totaux') : miss ? '' : 'Rien n\'a pu être lu. Cadre bien l\'écran, de près et sans reflet.') + miss);
+    const box = document.createElement('div'); box.className = 'pic'; box.innerHTML = `<b tabindex="-1">Vérifie, et décoche s'il y a une erreur.</b>${add.map(t => `<button type="button" class="mt" data-pic="${t.k}" aria-pressed="true"><span>${esc(t.n)}</span><i>${ico('check')}</i></button>`).join('')}${READ.map((g, i) => `<button type="button" class="mt" data-num="${i}" aria-pressed="true"><span>${esc(g.name)}</span><em>${nf(g.n)} / ${nf(g.of)}</em><i>${ico('check')}</i></button>`).join('')}<div class="row"><button type="button" class="btn grow" id="picNo">Annuler</button><button type="button" class="btn hot grow" id="picOk">Ajouter</button></div>`;
+    say(miss.trim()); $('meSay').after(box); box.scrollIntoView({ block: 'nearest' }); box.firstChild.focus({ preventScroll: true });
   } catch (e) { if (live()) say('La lecture n\'a pas pu démarrer. Vérifie ta connexion, ou touche tes trophées ci-dessous.'); }
   finally { if (live()) $('meCam').disabled = false; }
 }
 function addPics() {
-  const L = [...$('help').querySelectorAll('[data-pic][aria-pressed=true]')].map(e => TR[e.dataset.pic]), ch = Math.max(0, ...L.filter(t => t.c === 'h').map(t => t.ch || 0));
+  const L = [...$('help').querySelectorAll('[data-pic][aria-pressed=true]')].map(e => TR[e.dataset.pic]), N = [...$('help').querySelectorAll('[data-num][aria-pressed=true]')].map(e => READ[+e.dataset.num]), ch = Math.max(0, ...L.filter(t => t.c === 'h').map(t => t.ch || 0));
   if (ch > +val('ch', 0)) setVal('ch', String(ch)); compute(); for (const t of L) if (!TD[t.k]) toggleT(t.k, true);
-  meOpen = $('meTot').open; drawMe(); $('meSay').textContent = `${L.length} trophée${L.length > 1 ? 's' : ''} ajouté${L.length > 1 ? 's' : ''}.`;
+  for (const g of N) g.put(); READ = []; compute(); WON = null;
+  meOpen = $('meTot').open; drawMe(); $('meSay').textContent = [L.length && `${L.length} trophée${L.length > 1 ? 's' : ''}`, N.length && `${N.length} ${N.length > 1 ? 'totaux' : 'total'}`].filter(Boolean).join(' et ') + (L.length + N.length > 1 ? ' ajoutés.' : L.length + N.length ? ' ajouté.' : 'Rien d\'ajouté.');
 }
 function openMe() { helpFrom = document.activeElement; meOpen = 0; $('toast').hidden = true; $('help').innerHTML = ''; drawMe(); $('helpT').focus({ preventScroll: true }); }
 /* les totaux tapés sont pris à la fermeture aussi, clavier ouvert ou non */
@@ -797,8 +829,8 @@ function tMore(t) {
   const pin = BY['trophy-' + t.k] || t.at && BY[t.at[0]], q = t.q && RQ[t.of || Object.keys(t.q)[0]];
   let h = '<div class="more">';
   if (t.parts) h += `${val('tn:' + t.k, 0) && !Object.keys(t.parts).some(k => val('tp:' + t.k + ':' + k, 0)) ? `<p class="mute">Ta console en compte ${val('tn:' + t.k, 0)}, sans dire lesquel${t.k === 'boxes' ? 's' : 'le' + 's'}. Coche ce que tu as déjà.</p>` : ''}<div class="sets">${Object.keys(t.parts).filter(k => !hid() || !val('tp:' + t.k + ':' + k, 0)).map(k => { const at = (PLACE[t.k] || {})[k]; return `<div>${at && BY[at] ? `<button type="button" class="see" data-pin="${at}">${ico('pin')}<span>${esc(t.parts[k])}${t.how && t.how[k] ? `<small>${esc(t.how[k])}</small>` : ''}</span></button>` : `<span>${esc(t.parts[k])}${t.how && t.how[k] ? `<small>${esc(t.how[k])}</small>` : ''}</span>`}<button type="button" class="tick" data-part="${t.k}:${k}" aria-pressed="${!!val('tp:' + t.k + ':' + k, 0)}" aria-label="${esc(t.parts[k])}, fait">${ico('check')}</button></div>`; }).join('')}</div>`;
-  if (t.k === 'kenton') h += `<div class="sets">${setsOf('kenton').filter(s => !hid() || !s.ok).map(s => { const p = (SETP.kenton[s.s] || []).find(p => !has(p.id)) || SETP.kenton[s.s][0]; return `<div><button type="button" class="see" data-pin="${p.id}">${ico('pin')}<span>${esc(s.s)}</span></button><em>${s.got}/${s.tot}</em></div>`; }).join('')}</div>`;
-  if (t.k === 'deck' && !TD.deck) h += `<div class="sets">${setsOf('card').filter(s => !hid() || !s.ok).sort((a, b) => (a.tot - a.got) - (b.tot - b.got)).map(s => `<div><span>${esc(s.s)}</span><em>${s.got}/${s.tot}</em></div>`).join('')}</div>`;
+  if (t.k === 'kenton') h += `<div class="sets">${setsOf('kenton').filter(s => !hid() || !s.ok).map(s => { const p = (SETP.kenton[s.s] || []).find(p => !has(p.id)) || SETP.kenton[s.s][0]; return `<div><button type="button" class="see" data-pin="${p.id}">${ico('pin')}<span>${esc(s.s)}</span></button><em>${s.seen}/${s.tot}</em></div>`; }).join('')}</div>`;
+  if (t.k === 'deck' && !TD.deck) h += `<div class="sets">${setsOf('card').filter(s => !hid() || !s.ok).sort((a, b) => (a.tot - a.seen) - (b.tot - b.seen)).map(s => `<div><span>${esc(SETFR[s.s] || s.s)}</span><em>${s.seen}/${s.tot}</em></div>`).join('')}</div>`;
   { const L = TD[t.k] ? [] : spots(t); if (L.length) h += `<p class="mute">${L.length > 1 ? 'Les ' + L.length + ' lieux possibles restants' : 'Le dernier lieu'}. Touche un nom pour le voir sur la carte.</p><div class="sets">${L.map(p => `<div><button type="button" class="see" data-pin="${p.id}">${ico('pin')}<span>${esc(nom(p))}${LABELS.length ? `<small>${esc(where(p).a)}</small>` : ''}</span></button><button type="button" class="tick" data-tick="${p.id}" aria-pressed="false" aria-label="${esc(nom(p))}, fait">${ico('check')}</button></div>`).join('')}</div>`; }
   if (t.c === 'h') h += '<p class="mute">Se coche tout seul quand tu avances ton chapitre dans le Suivi.</p>';
   else if (!t.m) h += `<p class="mute">${t.k === 'master' ? 'Pêche, chasse, golf, tir, billard, basket, jeu vidéo, course et un exemplaire de chaque type de cascade. La liste du 100 % te les fait presque tous faire.' : 'Avance tout seul avec la liste du 100 %. Coche-le si ta console te l\'a déjà donné.'}</p>`;
@@ -818,9 +850,9 @@ function toggleT(k, quiet) {
 let openD = '';
 function more(q) {
   const n = CNT[q.k], pins = REQP[q.k] || (q.from && REQP[q.from]);
-  let h = `<div class="more">${q.h ? `<p class="mute">${esc(q.h)}</p>` : ''}`;
+  let h = `<div class="more"><p class="mute">${q.h ? esc(q.h) + ' ' : ''}Compte pour ${String(q.w).replace('.', ',')} % du total.</p>`;
   if (q.story) h += `<select id="ch2" aria-label="Ton avancée dans l'histoire">${CH.map(c => `<option value="${c[0]}"${c[0] === String(val('ch', '')) ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>`;
-  else if (q.sets) h += `<div class="sets">${setsOf(q.k).filter(s => !hid() || !s.ok).map(s => `<div><span>${esc(s.s)}</span><em>${s.got}/${s.tot}</em><button type="button" class="tick" data-set="${esc(q.k + ':' + s.s)}" aria-pressed="${s.ok}" aria-label="Marquer la série ${esc(s.s)} complète">${ico('check')}</button></div>`).join('')}</div>`;
+  else if (q.sets) h += `<div class="sets">${setsOf(q.k).filter(s => !hid() || !s.ok).map(s => `<div><span>${esc(SETFR[s.s] || s.s)}</span><em>${s.seen}/${s.tot}</em><button type="button" class="tick" data-set="${esc(q.k + ':' + s.s)}" aria-pressed="${s.ok}" aria-label="Marquer la série ${esc(s.s)} complète">${ico('check')}</button></div>`).join('')}</div>`;
   else h += `${q.k === 'challenge' ? '<p class="mute">Coche tes défis ci-dessous, ou règle juste le total. La carte garde le plus grand des deux.</p>' : ''}<div class="step"><button type="button" class="btn sq" data-step="-1" aria-label="Retirer">${ico('minus')}</button><input type="text" inputmode="numeric" id="num" aria-label="${esc(q.t)}" value="${nf(n)}"><button type="button" class="btn sq" data-step="1" aria-label="Ajouter">${ico('plus')}</button></div>${pins && !q.man ? '<p class="mute">Si tu en as déjà fait avant d\'utiliser la carte, règle le total ici.</p>' : ''}`;
   if (q.k === 'challenge') h += `<div class="seg" style="margin:4px 0 6px">${[[0, 'Tous'], [1, 'Restants']].map(o => `<button type="button" data-dleft="${o[0]}" aria-pressed="${+conf('dleft', hid()) === o[0]}">${o[1]}</button>`).join('')}</div>` + Object.keys(DEFIS).map(c => {
     const L = DEFIS[c], f = L.filter(d => val('df:' + d[0], 0)).length, V = +conf('dleft', hid()) ? L.filter(d => !val('df:' + d[0], 0)) : L;
@@ -927,7 +959,8 @@ async function goTo(id) {
     const r = await solve({ start: [st.x, st.y], mode, cand: [{ id, x: p.x, y: p.y, s: 0, v: 1, q: 'go', w: 1, g: '' }], quotas: { go: 1 }, budget: 0 });
     if (tok === routeN && r.ids.length) {
       if (has(id)) setFound(id, false);
-      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {} };
+      const keep = old && (old.prev || old), live = keep && !keep.buy && keep.ids.some(i => !full(i) && !(keep.skip || {})[i] && i !== id);
+      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(live ? { prev: keep } : {}), ...(tab === 'fit' ? { tb: 1 } : {}) };
       saveRoute(); busyR = false; closeCard(); go('route'); if (!wide()) pos('peek'); map.stop(); fitRoute();
       return toast('Trajet depuis ' + st.n, old ? () => { R = old; saveRoute(); refresh(); fitRoute(); } : null);
     }
@@ -944,7 +977,8 @@ async function traceFit() {
     const r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: 0 });
     if (tok === routeN && r.ids.length) {
       for (const id of r.ids) if (has(id)) setFound(id, false);
-      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, fit: fitId, buy: Object.fromEntries(r.ids.map(i => [i, own[i]])) };
+      const keep = R && (R.buy || R.tb ? R.prev : R), live = keep && keep.ids.some(i => !full(i) && !(keep.skip || {})[i]);
+      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(live ? { prev: keep.prev || keep } : {}), fit: fitId, buy: Object.fromEntries(r.ids.map(i => [i, own[i]])) };
       shown = SHOWN; saveRoute(); busyR = false; go('route'); fitRoute(); if (!wide()) pos('mid'); return;
     }
     toast('Aucun chemin trouvé vers ces magasins.');
@@ -1008,7 +1042,7 @@ const layersOn = () => tab === 'map' ? mapOn() : Object.keys(KIND).filter(k => K
 let query = '', KC = {};
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’'‘`´-]/g, ' ');
 /* autres mots pour un même type de lieu */
-const ALIAS = { ammu: 'armurerie magasin d armes gun shop weapon', shop: 'magasin de vetements clothes clothing fringues habits', shoes: 'magasin de chaussures', salon: 'coiffeur barbier hair', tattoo: 'tatoueur tatouage', spray: 'garage reparation peinture police', gas: 'essence station service pompe', towatm: 'dab distributeur atm', hospital: 'hopital', store: 'superette epicerie magasin braquage', bank: 'banque braquage', flamingo: 'flamand rose', card: 'carte a collectionner', safehouse: 'planque maison', heli: 'helicoptere avion aeroport', marina: 'bateau port', stunt: 'rampe cascade', bridge: 'pont cascade', knife: 'vol tranche cascade', basejump: 'parachute saut' };
+const ALIAS = { ammu: 'armurerie magasin d armes gun shop weapon', shop: 'magasin de vetements clothes clothing fringues habits', shoes: 'magasin de chaussures', salon: 'coiffeur barbier hair', tattoo: 'tatoueur tatouage', spray: 'garage reparation peinture police', gas: 'essence station service pompe', towatm: 'dab distributeur atm', hospital: 'hopital', store: 'superette epicerie magasin braquage', bank: 'banque braquage', flamingo: 'flamand rose cocaine', card: 'carte a collectionner', safehouse: 'planque maison', heli: 'helicoptere avion aeroport', marina: 'bateau port', stunt: 'rampe cascade', bridge: 'pont cascade', knife: 'vol tranche cascade', basejump: 'parachute saut' };
 /* résultats : nom, type et quartier d'abord, puis le plus proche du dernier arrêt fait, sinon du départ */
 function search(txt) {
   let o = startPoint(); if (R) { let l = null; R.ids.forEach(i => { if (full(i) && (!l || S.f[i] > S.f[l])) l = i; }); if (l) o = BY[l]; }
@@ -1019,6 +1053,16 @@ function search(txt) {
   if (one.length > 3 && !H.some(h => h[0] > 1)) { const T = hit(p => p.s2.includes(one) ? 2 : 0), on = new Set(T.map(h => h[1])); H = T.concat(H.filter(h => !on.has(h[1]))); }
   return H.map(([r, p]) => ({ p, r: r - (KIND[p.k][2] === 'Hors platine' ? .5 : 0), d: Math.hypot(p.x - o.x, p.y - o.y) })).sort((a, b) => b.r - a.r || a.d - b.d);
 }
+/* part faite : lieux cochés, plus ce que le compteur du jeu a en trop (on ne sait pas lesquels) */
+const pct = (f, n) => !f || !n ? 0 : f >= n ? 100 : Math.max(1, Math.floor(f / n * 100));
+function tally() {
+  const V = {}, U = {};
+  for (const p of PINS) if (inMap(p)) { const v = V[p.k] = V[p.k] || [0, 0]; v[1]++; if (has(p.id)) v[0]++; else if (p.r && !isRep(p.k)) { const u = U[p.r] = U[p.r] || {}; u[p.k] = (u[p.k] || 0) + 1; } }
+  if (V.card) for (const s of setsOf('card')) V.card[0] += s.seen - s.got;
+  for (const r in U) { const q = RQ[r]; if (!q || q.story || q.man || q.sets || q.from || r === 'challenge') continue; let x = Math.max(0, +val('x:' + r, 0) || 0); for (const k in U[r]) { const n = Math.min(x, U[r][k]); V[k][0] += n; x -= n; } }
+  return V;
+}
+const sumOf = (V, K) => K.reduce((a, k) => V[k] && !isRep(k) ? [a[0] + V[k][0], a[1] + V[k][1]] : a, [0, 0]);
 const dot = k => isRep(k) ? `<span class="dot rep" style="color:${KIND[k][1]}">${ico(k)}</span>` : `<span class="dot" style="background:${KIND[k][1]}">${ico(k)}</span>`;
 function drawMapTab() {
   drawFlt();
@@ -1033,11 +1077,12 @@ function drawMapTab() {
     $('res').innerHTML = (hits.length ? hits.slice(0, 60).map(({ p, d }) => `<button type="button" class="hit" data-pin="${p.id}">${dot(p.k)}<span><b>${esc(p.n)}</b><small>${esc(LABELS.length && where(p).a || KIND[p.k][0])} · ${dist(d)}${has(p.id) ? ', fait' : ''}</small></span></button>`).join('') + (hits.length > 60 ? '<p class="mute">Précise ta recherche pour voir la suite.</p>' : '') : '<p class="mute" style="margin-top:12px">Aucun lieu trouvé. Essaie un mot plus court.</p>');
     return;
   }
-  const mk = conf('mk', null), V = {}; for (const p of PINS) if (inMap(p)) { const v = V[p.k] = V[p.k] || [0, 0]; v[1]++; if (has(p.id)) v[0]++; }
+  const mk = conf('mk', null), V = tally(), [F, N] = sumOf(V, mapOn()), em = K => { const [f, n] = sumOf(V, K); return n ? ` <em>${pct(f, n)} %</em>` : ''; };
   let h = FOC ? `<button type="button" class="btn wide" id="focx" style="margin-top:12px">${ico('x')}${esc(FOC.t)}</button>` : '';
-  h += `<div class="cats"><button type="button" data-mall="1" aria-pressed="${!FOC && !mk}">Tout</button>${CATS.map((c, i) => { const n = c[1].filter(k => mk && mk.includes(k)).length; return `<button type="button" data-cat="${i}" aria-pressed="${!FOC && n ? n === c[1].length ? 'true' : 'mixed' : 'false'}">${dot(c[1][0])}${c[0]}</button>`; }).join('')}<button type="button" data-mall="0" aria-pressed="${!FOC && !!mk && !mk.length}">Rien</button></div>
+  if (N) h += `<div class="big100 sm" id="mpct"><b>${pct(F, N)} %</b><span class="mute">fait, ${nf(F)} sur ${nf(N)}</span></div><div class="bar"><i style="width:${F / N * 100}%"></i></div>`;
+  h += `<div class="cats"><button type="button" data-mall="1" aria-pressed="${!FOC && !mk}">Tout</button>${CATS.map((c, i) => { const n = c[1].filter(k => mk && mk.includes(k)).length; return `<button type="button" data-cat="${i}" aria-pressed="${!FOC && n ? n === c[1].length ? 'true' : 'mixed' : 'false'}">${dot(c[1][0])}<span>${c[0]}${em(c[1])}</span></button>`; }).join('')}<button type="button" data-mall="0" aria-pressed="${!FOC && !!mk && !mk.length}">Rien</button></div>
 <button type="button" class="kind" id="mplat" aria-pressed="${!!conf('mp', 0)}"><span>Seulement ce qui sert au platine</span></button>
-<details id="mfine"${mFine ? ' open' : ''}><summary>Choisir type par type</summary>` + CATS.map(c => { const K = c[1].filter(k => V[k]); return K.length ? `<h3>${c[0]}</h3>` + K.map(k => { const [f, n] = V[k]; return `<button type="button" class="kind" data-k="${k}" aria-pressed="${on.has(k)}">${dot(k)}<span>${esc(KIND[k][0])}</span><em>${isRep(k) || !f ? n : f + '/' + n}</em></button>`; }).join('') : ''; }).join('') + '</details>';
+<details id="mfine"${mFine ? ' open' : ''}><summary>Choisir type par type</summary>` + CATS.map(c => { const K = c[1].filter(k => V[k]); return K.length ? `<h3>${c[0]}</h3>` + K.map(k => { const [f, n] = V[k]; return `<button type="button" class="kind" data-k="${k}" aria-pressed="${on.has(k)}">${dot(k)}<span>${esc(KIND[k][0])}</span><em>${isRep(k) ? n : `${f}/${n}<b>${pct(f, n)} %</b>`}</em></button>`; }).join('') : ''; }).join('') + '</details>';
   $('res').innerHTML = h;
 }
 function drawFlt() { const mk = conf('mk', null), n = FOC ? 1 : mk ? CATS.filter(c => c[1].some(k => mk.includes(k))).length : 0; $('fltBtn').innerHTML = ico('filter') + (FOC ? esc(FOC.t) : 'Filtres') + (n && !FOC ? ` <em>${n}</em>` : mk && !FOC ? ' <em>0</em>' : ''); }
@@ -1083,7 +1128,7 @@ function drawCard() {
   const st = !k[2].startsWith('Hors') && stepOf(p), tk = trophyOf(p), t = p.k !== 'arcade' && p.k !== 'meditation' && TR[tk], req = q && q.k !== 'trophy';
   const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : st ? '' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Repères' ? '' : p.id.startsWith('vehicle-spawn') && CNT.vehicle < RQ.vehicle.n ? 'Modèles de véhicules scannés : ' + CNT.vehicle + '/' + RQ.vehicle.n : 'Ne sert pas au platine';
   c.innerHTML = `<header>${OV ? mini(p) : dot(p.k)}<div><h2>${H.length > 1 ? H.length + ' objectifs ici' : esc(nom(p))}</h2><small class="kd"${H.length > 1 ? ' hidden' : ''}><i style="background:${k[1]}"></i>${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small>${OV ? `<p class="wh"><b>${esc(where(p).a)}</b>${where(p).b ? '<br>' + esc(where(p).b) : ''}</p>` : ''}</div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
-${lockOf(p) ? `<p class="lock">${ico('lock')}<span>${esc(lockOf(p))}</span></p>` : ''}${st ? `<div class="step"><b class="fr">${frac(st)}</b><span><b>${esc(st[2])}</b>${st[3] ? `<small>${esc(st[3])}</small>` : ''}<span class="bar"><i style="width:${Math.min(100, st[0] / st[1] * 100)}%"></i></span></span></div>` : ''}${GRP[p.id] ? raceList(GRP[p.id]) : H.length > 1 ? hereList(H) : ''}${isDuo(p) ? `<div class="duo">${DUO.map(d => `<button type="button" data-duo="${d[0]}${p.id}" aria-pressed="${has(p.id) || !!val(d[0] + p.id, 0)}">${ico('check')}${d[1]}</button>`).join('')}</div>` : ''}${p.d && !GRP[p.id] && H.length < 2 ? `<p${loot(p) ? ' class="loot"' : ''}>${say(p, p.d)}</p>` : ''}${tankBtn(H)}${p.fl & 32 && !has(p.id) ? '<p class="mute">Lieu signalé par des joueurs, que les autres relevés ne confirment pas : cherche dans les environs.</p>' : ''}${p.k === 'meditation' && !p.g && !has(p.id) && !medSure() && val('ch', '') !== '1' ? '<p><button type="button" class="link" data-ask="med">L\'option « Méditer » n\'apparaît pas ?</button></p>' : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${TD[tk] ? '<small>Trophée obtenu</small>' : ''}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
+${lockOf(p) ? `<p class="lock">${ico('lock')}<span>${esc(lockOf(p))}</span></p>` : ''}${st ? `<div class="step"><b class="fr">${frac(st)}</b><span><b>${esc(st[2])}</b>${st[3] ? `<small>${esc(st[3])}</small>` : ''}<span class="bar"><i style="width:${Math.min(100, st[0] / st[1] * 100)}%"></i></span></span></div>` : ''}${GRP[p.id] ? raceList(GRP[p.id]) : H.length > 1 ? hereList(H) : ''}${isDuo(p) ? `<div class="duo">${DUO.map(d => `<button type="button" data-duo="${d[0]}${p.id}" aria-pressed="${has(p.id) || !!val(d[0] + p.id, 0)}">${ico('check')}${d[1]}</button>`).join('')}</div>` : ''}${p.d && !GRP[p.id] && H.length < 2 ? `<p${loot(p) ? ' class="loot"' : ''}>${say(p, LINK[p.id] === 'sneak' && !TD.sneak ? SNEAK : p.d)}</p>` : ''}${tankBtn(H)}${p.fl & 32 && !has(p.id) ? '<p class="mute">Lieu signalé par des joueurs, que les autres relevés ne confirment pas : cherche dans les environs.</p>' : ''}${p.k === 'meditation' && !p.g && !has(p.id) && !medSure() && val('ch', '') !== '1' ? '<p><button type="button" class="link" data-ask="med">L\'option « Méditer » n\'apparaît pas ?</button></p>' : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${TD[tk] ? '<small>Trophée obtenu</small>' : ''}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
 <div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${full(p.id) ? '' : 'hot'}" ${H.length > 1 ? 'data-here' : 'data-tick'}="${p.id}" data-all="1">${H.every(full) ? 'Marquer non fait' : H.length > 1 || leftOf(p.id).length > 1 ? 'Tout est fait' : 'Fait'}</button>`}${full(p.id) ? '' : `<button type="button" class="btn" data-find="${p.id}">${ico('aim')}Trouver le point</button>`}${R && nextI() >= 0 && H.includes(R.ids[nextI()]) ? `<button type="button" class="btn" data-skip="${p.id}">${ico('skip')}Passer</button>` : ''}${H.some(extra) ? `<button type="button" class="btn" data-old="${p.id}">Déjà fait</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${canAdd(p) ? `<button type="button" class="btn" data-add="${p.id}">${ico('route')}Ajouter au trajet</button>` : ''}${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpsOf(H)}</div>`;
 }
 /* objectifs réunis au même endroit, à cocher un par un ou d'un coup */
@@ -1317,7 +1362,7 @@ const sheet = $('sheet'); let P = 'mid';
 const lowH = () => 26 + $('tabs').offsetHeight, peekH = () => lowH() + ($('nextbar').hidden || folds() && folded() ? 0 : $('nextbar').offsetHeight);
 const H = p => p === 'peek' ? peekH() : Math.round(document.body.clientHeight * (p === 'mid' && !side() ? .54 : .9));
 /* bandeau de l'arrêt en cours : la poignée le replie et le rouvre, le choix est gardé */
-const folds = () => tab === 'track' && !$('nextbar').hidden, folded = () => conf('fold', 0);
+const folds = () => tab === home0() && !$('nextbar').hidden, folded = () => conf('fold', 0);
 function pos(p, still) {
   P = p; sheet.dataset.pos = p; sheet.classList.toggle('fold', !!folded()); $('fltBtn').hidden = tab !== 'map' || p !== 'peek'; if (wide()) return; $('toast').classList.toggle('low', p === 'full');
   sheet.classList.toggle('anim', !still); document.body.style.setProperty('--h', H(p) + 'px'); if (map && ready && grown) grown();
@@ -1336,17 +1381,18 @@ const pad = card => wide() ? { left: 440, top: 70, right: 40, bottom: 40 } : sid
       if (d < -10 && h < lowH() + $('nextbar').offsetHeight - Math.min(50, $('nextbar').offsetHeight * .4)) { setConf('fold', 1); return pos('peek'); }
     }
     if (b === P && Math.abs(d) > 40) b = o[Math.max(0, Math.min(2, o.indexOf(P) + (d > 0 ? 1 : -1)))];
+    if (b !== 'peek' && sel && !wide()) closeCard();
     pos(b);
   };
   g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
-  g.addEventListener('click', () => { if (mv) { mv = false; return; } if (P === 'peek' && folds()) setConf('fold', folded() ? 0 : 1); pos(P === 'full' ? 'mid' : P === 'mid' || folds() ? 'peek' : 'mid'); });
+  g.addEventListener('click', () => { if (mv) { mv = false; return; } if (sel && !wide()) closeCard(); if (P === 'peek' && folds()) setConf('fold', folded() ? 0 : 1); pos(P === 'full' ? 'mid' : P === 'mid' || folds() ? 'peek' : 'mid'); });
 }
 let tab = 'track'; const scroll = {};
 function go(t, focus) {
-  const top = t === 'route'; if (top) t = 'track'; FOC = focus || null;
+  const top = t === 'route'; if (top) t = home0(); FOC = focus || null;
   const same = t === tab, wasP = P; scroll[tab] = $('body').scrollTop; tab = t;
   for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.t === t);
-  for (const k of ['track', 'fit', 'map']) $('t-' + k).hidden = k !== t; $('t-route').hidden = t !== 'track';
+  for (const k of ['track', 'fit', 'map']) $('t-' + k).hidden = k !== t;
   closeCard(); refresh(); $('body').scrollTop = top ? 0 : scroll[t] || 0;
   pos(same ? wasP === 'peek' ? 'mid' : 'peek' : t === 'map' ? 'peek' : P === 'peek' ? 'mid' : P);
 }
@@ -1393,12 +1439,16 @@ function applyCode(txt) {
   if (m) {
     const was = TN, P = {}; for (const w of m[1].trim().split(/\s+/)) { const i = w.indexOf(':'); if (i > 0) P[w.slice(0, i)] = w.slice(i + 1).split(','); }
     const ts = (P.t || []).filter(k => TR[k]), num = a => (a || []).map(x => x.split('=')).filter(x => +x[1] > 0);
-    if (!ts.length && !P.n && !P.p) return bad();
+    if (!ts.length && !P.n && !P.p && !P.s && !P.d) return bad();
+    const o = {}; for (const k in S.m) if (/^(x|sn|t|tn|pv|ch|df)(:|$)/.test(k)) o[k] = val(k, 0);
     if (P.ch && +P.ch[0] > +val('ch', 0)) setVal('ch', P.ch[0]);
     for (const k of ts) { setVal('t:' + k, 1); prove(TR[k]); }
     for (const [k, n] of num(P.p)) if (TR[k]) setVal('tn:' + k, Math.max(+n, +val('tn:' + k, 0) || 0));
     compute(); for (const [k, n] of num(P.n)) if (RQ[k] && CNT[k] < +n) setCount(RQ[k], +n);
+    for (const [k, n] of num(P.s)) { const s = Object.keys(CARDSETS)[+k]; if (s && +n > setInfo('card', s).seen) setVal('sn:card:' + s, +n); }
+    for (const k of P.d || []) if (DF.some(d => d[0] === k) && !val('df:' + k, 0)) setVal('df:' + k, 1);
     WON = null; refresh(); $('body').scrollTop = 0;
+    if ((P.n || P.d) && !ts.length) return toast('Tes totaux sont notés.', () => { for (const k in S.m) if (/^(x|sn|ch|df)(:|$)/.test(k) && val(k, 0) !== (o[k] || 0)) setVal(k, o[k] || 0); refresh(); });
     return toast(TN > was ? (TN - was) + ' trophées ajoutés. Tu en as ' + TN + ' sur ' + ALL + '.' : 'Tout était déjà noté : ' + TN + ' trophées sur ' + ALL + '.');
   }
   try {
@@ -1415,6 +1465,13 @@ function applyCode(txt) {
 /* progression retrouvée : relevée sur la console du joueur le 28/12/2026. Proposée quand rien n'est noté ici, ou par l'adresse …/#reprise.
    Version personnelle seulement : à retirer avant une ouverture au public. */
 const MINE = 'LEONIDA ch:6 t:fish1,ch1,ch2,ch3,ch4,final,trust,break,family,dwnfall,hijack,snow,andy,billy,tyrone,hot,whip,catch,tank,sneak,vault,blitz,pest,cocktail,capital,bowling,best,actions,dime,treat,spot n:race=7,stunt=15,waink=2,challenge=19,vehicle=100,bills=250000 p:strangers=4,boxes=7';
+/* totaux relevés sur la console, portés par l'adresse …/#totaux=<compteur>.<nombre>_… : ajoutés sans rien effacer. Rien de personnel dans le code */
+const NOTE = /^#totaux=([\w.-]+)$/;
+function noteLink() {
+  const n = [], s = [], d = []; for (const w of location.hash.match(NOTE)[1].split('_')) { const [k, v] = w.split('.'); if (/^\d+$/.test(v || '')) (/^c\d+$/.test(k) ? s : n).push((/^c\d+$/.test(k) ? k.slice(1) : k) + '=' + v); else if (/^[a-z]{2}\d$/.test(k)) d.push(k); }
+  history.replaceState(null, '', location.pathname); applyCode('LEONIDA ' + [n.length && 'n:' + n.join(','), s.length && 's:' + s.join(','), d.length && 'd:' + d.join(',')].filter(Boolean).join(' '));
+}
+addEventListener('hashchange', () => { if (NOTE.test(location.hash) && PINS.length) noteLink(); });
 const lost = () => !TN && !val('neuf', 0);
 const drawLost = () => { $('lost').hidden = !lost(); };
 function getBack() {
@@ -1432,7 +1489,7 @@ document.addEventListener('click', async e => {
   if (d.reste) { const e = document.querySelector('#t-track .tg'); if (!e) return; e.open = true; pos('full'); return e.scrollIntoView({ block: 'start' }); }
   if (d.me) return openMe();
   if (b.id === 'meCam') return $('meFile').click();
-  if (d.pic) return b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
+  if (d.pic || d.num) return b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
   if (b.id === 'picNo') return drawMe();
   if (b.id === 'picOk') return addPics();
   if (d.mech) { meOpen = $('meTot').open; for (const e of $('help').querySelectorAll('[data-meq]')) { const q = RQ[e.dataset.meq], n = parseInt(e.value, 10) || 0; if (n !== CNT[q.k]) setCount(q, n); } setVal('ch', d.mech); compute(); return drawMe(); }
@@ -1478,7 +1535,7 @@ document.addEventListener('click', async e => {
   if (d.step) { const q = RQ[openReq], st = q.money ? 5000 : 1; setCount(q, CNT[q.k] + st * d.step); return refresh(); }
   if (d.show) { const k = RQ[d.show].from || d.show; go('map', { t: RQ[d.show].t, k: [...new Set(REQP[k].map(p => p.k))], r: k }); pos('peek'); return fitAll(); }
   if (d.trace) return traceOne(d.trace);
-  if (d.k) { const s = new Set(mapOn()); s.has(d.k) ? s.delete(d.k) : s.add(d.k); return setMap(s.size === Object.keys(KIND).length ? null : [...s]); }
+  if (d.k) { if (!FOC && !conf('mk', null)) return setMap([d.k]); const s = new Set(mapOn()); s.has(d.k) ? s.delete(d.k) : s.add(d.k); return setMap(s.size === Object.keys(KIND).length ? null : [...s]); }
   if (d.mall) return setMap(+d.mall ? null : []);
   if (d.cat) { const K = CATS[d.cat][1], s = new Set(FOC ? [] : conf('mk', null) || []), all = K.every(k => s.has(k)); K.forEach(k => all ? s.delete(k) : s.add(k)); return setMap([...s]); }
   switch (b.id) {
@@ -1486,14 +1543,14 @@ document.addEventListener('click', async e => {
     case 'findBtn': go('map'); pos('full'); return $('q').focus();
     case 'fpx': return closeFind();
     case 'd3Btn': return set3d(!is3d);
-    case 'fltBtn': return pos('mid');
+    case 'fltBtn': if (query) { query = ''; if ($('q')) $('q').value = ''; drawMapTab(); } return pos('mid');
     case 'majBtn': return reload(b.dataset.v);
     case 'fitBtn': return R ? fitRoute(1) : fitAll();
     case 'pick': picking = true; $('banner').hidden = false; closeCard(); return pos('peek');
     case 'cancelPick': picking = false; $('banner').hidden = true; return pos('mid');
     case 'go': ONLY = null; return makeRoute();
     case 'more': shown += 50; return drawRoute();
-    case 'newr': { const o = R, s0 = S.m['c:start'], n = nextI(); lastStart(o); R = null; saveRoute(); refresh(); $('body').scrollTop = 0; if (n >= 0) toast('Trajet fermé', () => { R = o; if (s0) setConf('start', s0[0]); else setConf('start', home()); saveRoute(); refresh(); fitRoute(); }); return; }
+    case 'newr': { const o = R, s0 = S.m['c:start'], n = nextI(); if (o.prev) resume(); else { lastStart(o); R = null; saveRoute(); } refresh(); $('body').scrollTop = 0; if (n >= 0) toast(o.prev ? 'Trajet arrêté, le tien reprend' : 'Trajet arrêté', () => { R = o; if (s0) setConf('start', s0[0]); else setConf('start', home()); saveRoute(); refresh(); fitRoute(); }); return; }
     case 'fresh': lastStart(R); return makeRoute();
     case 'redo': { lastStart(R); if (R.fit && fitOf(R.fit)) { fitId = R.fit; if (!OF) await loadOutfits(); if (OF) return shopping(fitOf(fitId)).some(g => g.pins.length) ? traceFit() : toast('Toutes les pièces sont récupérées.'); } return makeRoute(); }
     case 'fitnew': return newFit({ n: 'Tenue ' + (fits().length + 1), w: 'j', p: {} });
@@ -1538,6 +1595,7 @@ $('picker').addEventListener('click', e => { if (e.target.id === 'picker') close
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 function refresh() {
+  if (R && R.prev && !busyR && nextI() < 0) resume();
   if (!PINS.length) return;
   if (PINS.length && !val('pvd', 0) && TROPHY.some(t => val('t:' + t.k, 0))) { setVal('pvd', 1); TROPHY.forEach(t => val('t:' + t.k, 0) && prove(t)); }
   if (PINS.length && !val('pvg', 0) && (val('t:pest', 0) || val('t:bowling', 0))) { setVal('pvg', 1); ['pest', 'bowling'].forEach(k => val('t:' + k, 0) && prove(TR[k])); }
@@ -1620,7 +1678,7 @@ let LABELS = [], lastPins = '';
 const src = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
 function paint() {
   if (!ready) return;
-  const M = tab === 'map' && !FP, on = new Set(layersOn()), RT = M ? null : R, inR = RT ? new Set(RT.ids) : null, gray = p => (!M || FOC) && full(p.id);
+  const M = tab === 'map' && !FP, on = new Set(layersOn()), RT = M ? null : R, inR = RT ? new Set(RT.ids) : null, gray = p => !isRep(p.k) && full(p.id);
   const vis = PINS.filter(p => inR && inR.has(p.id) || repOf(p.id) !== p.id ? false : isRep(p.k) ? false : p.id === sel || on.has(p.k) && (M ? inMap(p) && (!FOC || !FOC.r || p.r === FOC.r) : full(p.id) ? !!(p.r || trophyOf(p)) : !R && useful(p)));
   const key = (M ? 'M' : '') + vis.length + '|' + vis.reduce((a, p) => (a * 31 + p.i * 2 + (gray(p) ? 1 : 0)) % 1000000007, 7);
   const RP = PINS.filter(p => isRep(p.k) && on.has(p.k) && !(inR && inR.has(p.id)));
@@ -1917,7 +1975,7 @@ async function initMap(base) {
       { id: 'acc', type: 'symbol', source: 'acc', minzoom: 7.5, layout: { 'icon-image': ['get', 'm'], 'icon-anchor': 'top', 'icon-allow-overlap': true, 'icon-ignore-placement': true } },
     ] },
   });
-  if (location.hostname === 'localhost') { window.__m = map; window.__t = { BY, S, conf, lockOf, waitOf, LAST, pos, refresh, setFound, route: () => R, has, full, repOf, cnt: () => CNT, td: () => TD, cand: (k, m) => candidates(k, m), picked, tidy, here: hereOf, find: i => FIND[BY[i].k], open: openPin, wet, deep, dives, tankOf, tankStop, legsOf, search, apply: applyCode, stay0, setCount, RQ, helpsOf, openHelp, val, VQ, fresh, make: () => makeRoute(), busy: () => busyR, hint, }; } // essais
+  if (location.hostname === 'localhost') { window.__m = map; window.__t = { openMe, pages, lines, BY, S, conf, lockOf, waitOf, LAST, pos, refresh, setFound, route: () => R, has, full, repOf, cnt: () => CNT, td: () => TD, cand: (k, m) => candidates(k, m), picked, tidy, here: hereOf, find: i => FIND[BY[i].k], open: openPin, wet, deep, dives, tankOf, tankStop, legsOf, search, apply: applyCode, stay0, setCount, RQ, helpsOf, openHelp, val, VQ, fresh, setVal, goTo, canAdd, packR, extraN, moved, make: () => makeRoute(), busy: () => busyR, hint, }; } // essais
   map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
   map.on('webglcontextlost', () => { if (!LOST) { LOST = now(); keepView(); if (!document.hidden) setTimeout(rebuild, 250); } });
   map.on('styleimagemissing', e => { const [a, n, c, l] = e.id.split('|'); if (l) multiBadge(e.id, c, n, l); else if (a === 'n') badge(e.id, c, n, c === '0'); else if (a === 'a') flag(e.id, n); else if (a === 'g') bulle(e.id, +n); });
@@ -1930,6 +1988,8 @@ async function initMap(base) {
     const G = f.filter(q => q.properties.point_count).map(q => [q, map.project(q.geometry.coordinates)]).map(([q, s]) => [q, Math.hypot(s.x - x, s.y - y)]).sort((a, b) => a[1] - b[1])[0];
     if (G && G[1] < 26) { const [q] = G; return map.getSource('pins').getClusterExpansionZoom(q.properties.cluster_id).then(z => map.easeTo({ center: q.geometry.coordinates, zoom: Math.min(z + .3, 9), padding: pad(), duration: calm ? 0 : 500 })).catch(() => {}); }
     let b = null, bd = 1e9; for (const q of f) { if (q.properties.point_count) continue; const p = PINS[q.properties.i], s = map.project(p.ll), d = Math.hypot(s.x - x, s.y - y) - (q.layer.id === 'stops' ? 6 : /^(far|rep)/.test(q.layer.id) ? 5 : 0); if (d < bd) { bd = d; b = p; } }
+    /* points l'un sur l'autre : retoucher au même endroit ouvre le suivant */
+    if (b && tab === 'map') { const L = [...new Set(f.filter(q => !q.properties.point_count).map(q => PINS[q.properties.i]))].filter(p => { const s = map.project(p.ll), t = map.project(b.ll); return Math.hypot(s.x - t.x, s.y - t.y) < 6; }), k = L.findIndex(p => p.id === sel); if (k >= 0 && L.length > 1) b = L[(k + 1) % L.length]; }
     if (b) openPin(b.id); else { if (sel) closeCard(); if (!wide() && P !== 'peek') pos('peek'); }
   });
   const show = async () => {
@@ -1966,7 +2026,7 @@ pos('mid', true);
     const [pins, base, roads, code] = await Promise.all([get('pins.json'), get('base.json'), get('roads.json'), fetch(fi('router.js')).then(r => r.text())]);
     roadsData = roads; roads.formes = { land: base.land, building: base.building }; oldPick(); index(pins); for (const p of PINS) { p.ll = LL(p.x, p.y); (KC[p.k] = KC[p.k] || []).push(p); }
     for (const [o, n] of MOVED) if (S.f[o] > 0 && !S.f[n]) setFound(n, true); // points en double retirés : la coche passe au bon
-    setPlaces(base); initRouter(code); readView(); refresh(); if (location.hash === '#reprise') getBack(); else if (TN) localSave();
+    setPlaces(base); initRouter(code); readView(); refresh(); if (location.hash === '#reprise') getBack(); else if (NOTE.test(location.hash)) noteLink(); else if (TN) localSave();
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {}
     restoreRoute().then(() => { if (ready && R && !back) fitRoute(); if (back) $('body').scrollTop = back.y; setTimeout(() => { back = null; }, 6e3); });
     connect();
