@@ -8,7 +8,7 @@ const REQ = [
   { k: 'vault', c: 'Histoire et braquages', t: 'Chambres fortes', w: 2, n: 8, ch: 4, from: 'bank', h: 'Dans les 8 grandes banques, après « That\'s Where The Money Is » (chapitre 4). Cocher une grande banque compte aussi sa chambre forte.' },
   { k: 'payday', c: 'Histoire et braquages', t: 'Prêteurs sur salaire', w: 2, n: 7, s: 180, ch: 3, h: 'Après « Enquête de solvabilité » (chapitre 3). Prends l\'argent du guichet et le coffre à l\'arrière.' },
   { k: 'smash', c: 'Histoire et braquages', t: 'Smash \'n\' Grabs', w: 2, n: 34, tot: 35, s: 180, ch: 2, h: 'Prêteurs sur gages dès le chapitre 2, bijouteries au chapitre 3. Vide aussi le coffre du fond.' },
-  { k: 'store', c: 'Histoire et braquages', t: 'Commerces braqués', w: 2, n: 50, tot: 91, s: 90, h: 'Le jeu compte les lieux braqués entièrement : vide la caisse, puis le coffre de l\'arrière-boutique s\'il y en a un. Supérettes, débits de boisson et fast-foods comptent.' },
+  { k: 'store', c: 'Histoire et braquages', t: 'Commerces braqués', w: 2, n: 50, tot: 109, s: 90, h: 'Le jeu compte les lieux braqués entièrement : vide la caisse, puis le coffre de l\'arrière-boutique s\'il y en a un. Supérettes, débits de boisson et fast-foods comptent.' },
   { k: 'narco', c: 'Histoire et braquages', t: 'Stupéfiants revendus', w: 2, n: 100000, man: 1, money: 1, h: 'Se remplit avec les gangs et les flamants de blanche.' },
   { k: 'jewel', c: 'Histoire et braquages', t: 'Bijoux revendus', w: 2, n: 100000, man: 1, money: 1, h: 'Se remplit avec les bijouteries.' },
   { k: 'bills', c: 'Histoire et braquages', t: 'Billets marqués revendus', w: 2, n: 250000, man: 1, money: 1, h: 'Se remplit avec les banques et les prêteurs sur salaire.' },
@@ -90,7 +90,13 @@ const COND = {
   'luxury-watch-050': 'Seulement quand le joueur de VR est chez lui. Tente ta chance quand tu passes à côté.',
   'card-americas-next-top-hooker-037': 'La maison ne s\'ouvre qu\'après plusieurs visites, d\'après des joueurs.',
   'card-vice-city-club-de-futbol-023': 'La cabane ne s\'ouvre qu\'après l\'énigme des deux e-mails, expliquée ci-dessous.',
+  'basketball-037': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
+  'basketball-038': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
   'basketball-039': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
+  'basketball-082': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
+  'basketball-083': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
+  'basketball-084': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
+  'basketball-085': 'Il faut un hélicoptère. Choisis ce mode de déplacement pour l\'avoir dans ton trajet.',
 };
 // courses d'un même départ, dans l'ordre où elles s'ouvrent
 // drones : 14 lieux, trois courses dans l'ordre du jeu ; temps à battre des deux premières (la troisième, il suffit de la finir)
