@@ -133,6 +133,32 @@
     return M;
   }
 
+  /* Finir un coin avant d'en partir. Les arrêts sont réunis en quartiers (moyenne des distances sous ZONE mètres ; les plongées à part),
+     et passer d'un quartier à l'autre coûte FENCE secondes de plus dans le calcul de l'ordre : y revenir une seconde fois ne vaut plus le coup.
+     Le départ appartient au quartier où il se trouve. Rend la matrice à utiliser pour l'ordre ; les vrais temps ne changent pas. */
+  let ZONE = 1200, FENCE = 150;
+  function fence(P, M) {
+    const n = P.length; if (n < 4) return M;
+    const D = new Float32Array(n * n), W = new Float32Array(n).fill(1), z = [...Array(n).keys()], live = new Uint8Array(n).fill(1), up = [...z], root = i => { while (up[i] !== i) i = up[i]; return i; };
+    for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) D[i * n + j] = D[j * n + i] = i && j && !P[i].wet !== !P[j].wet ? 1e6 : euclid(P[i], P[j]);
+    live[0] = 0; const ch = [];
+    for (let left = n - 1; left > 1;) { // chaîne de plus proches voisins
+      if (!ch.length) ch.push(live.indexOf(1));
+      for (;;) {
+        const a = ch[ch.length - 1], p = ch.length > 1 ? ch[ch.length - 2] : -1; let b = p, d = p < 0 ? Infinity : D[a * n + p];
+        for (let j = 1; j < n; j++) if (live[j] && j !== a && D[a * n + j] < d) { d = D[a * n + j]; b = j; }
+        if (b !== p) { ch.push(b); continue; }
+        ch.length -= 2; left--;
+        if (d < ZONE) up[root(b)] = root(a);
+        for (let j = 1; j < n; j++) if (live[j] && j !== a && j !== b) D[a * n + j] = D[j * n + a] = (D[a * n + j] * W[a] + D[b * n + j] * W[b]) / (W[a] + W[b]);
+        W[a] += W[b]; live[b] = 0; break;
+      }
+    }
+    const zone = z.map(i => root(i)); let s = -1, sd = ZONE; for (let j = 1; j < n; j++) if (!P[j].wet) { const d = euclid(P[0], P[j]); if (d < sd) { sd = d; s = zone[j]; } } zone[0] = s;
+    const X = Float32Array.from(M); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (zone[i] !== zone[j]) X[i * n + j] += FENCE;
+    return X;
+  }
+
   /* Choisit les arrêts puis leur ordre. P[0] est le départ.
      P[i] = {s: durée sur place, v: gain, q: quota, w: unités, g: groupe} */
   function plan(P, M, quotas, budget, quick) {
@@ -390,7 +416,7 @@
     /* ordre le plus court d'un ensemble de lieux déjà choisi, avec les vrais temps de route, coupé au temps disponible */
     const settle = (L, M2, b) => {
       const Q = {}, X = L.map((p, i) => { if (!i) return p; Q['r' + i] = 1; return { ...p, q: 'r' + i, w: 1, v: 1, g: '' }; });
-      const r = plan(X, M2, Q, Infinity), o = []; let T = 0;
+      const r = plan(X, fence(X, M2), Q, Infinity), o = []; let T = 0;
       for (let i = 1, a = 0; i < r.length; i++) { const d = M2[a * L.length + r[i]] + L[r[i]].s; if (T + d > b) continue; T += d; a = r[i]; o.push(L[a]); }
       return o;
     };
@@ -466,14 +492,14 @@
     const P = [S, ...C];
     const M = matrix(P, air, tick && (f => tick(.15 + f * .65)));
     if (tick) tick(.82);
-    const r = plan(P, M, q.quotas, budget, q.quick).slice(1);
+    const r = plan(P, budget < Infinity ? M : fence(P, M), q.quotas, budget, q.quick).slice(1);
     if (tick) tick(.95);
     const legs = []; let prev = S;
     for (const i of r) { legs.push(leg(prev, P[i], air)); prev = P[i]; }
     return { ids: r.map(i => P[i].id), legs };
   }
 
-  root.Router = { load, run, ready: () => !!G };
+  root.Router = { load, run, tune: (a, b) => { ZONE = a; FENCE = b; }, ready: () => !!G };
   if (typeof document === 'undefined' && typeof root.postMessage === 'function' && typeof module === 'undefined') {
     root.onmessage = ev => {
       const d = ev.data;
