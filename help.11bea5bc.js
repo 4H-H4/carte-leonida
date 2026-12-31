@@ -44,7 +44,7 @@ const HELP = {
     c: [['Inspirer, puis relâcher', 'L2 + R2', 'LT + RT'], ['Changer de personnage', 'Croix droite, puis R1', 'Croix droite, puis RB']],
     a: ['Pas d\'option « Méditer » ? Cherche les pierres empilées et la lanterne, et place-toi juste à côté. Sinon, vérifie le filtre Exploration ci-dessus.', 'Le jeu écrit « Méditer avec Jason » ou « Méditer avec Lucia » : c\'est celui qui n\'a pas encore fait ce lieu.', 'Séance trop dure ? Paramètres, Jeu, « Mini-jeux simplifiés ». Sur PS5, coupe aussi la résistance des gâchettes.', 'Suivi dans Progression, Collections, Exploration, Méditations.'] },
   flamingo: { s: ['Le bon a le bec noir et blanc. Bec jaune : simple décoration.', 'Tire dans le corps, puis ramasse le paquet. Une notification confirme.'], a: ['Total du jeu : Progression, Collections, Exploration.', 'Garde les paquets pour Tyrone, ils comptent en stupéfiants revendus.'] },
-  playlist: { s: ['Scanne chaque affiche avec WAiNK.', 'Playlist complète : elle apparaît à la radio, sous « On Demand ».'], c: [['Ouvrir WAiNK', 'Croix haut, puis R1', 'Croix haut, puis RB']], a: ['« The Sniper of La Perle » a 4 affiches, « The Vault Radio » en a 3.', 'Plusieurs sont dans des commerces : entre sans arme sortie.'] },
+  playlist: { s: ['Scanne chaque affiche avec WAiNK.', 'Playlist complète : elle apparaît à la radio, sous « On Demand ».'], c: [['Ouvrir WAiNK', 'Croix haut, puis R1', 'Croix haut, puis RB']], a: ['« The Sniper of La Perle » a 4 affiches, il les faut toutes. « The Vault Radio » : une seule suffit, la plus simple est à l\'entrée.', 'Plusieurs sont dans des commerces : entre sans arme sortie.'] },
   style: { s: ['Magazine de coiffure, maquillage ou tatouage : scanne-le avec WAiNK.', 'Montre de luxe : ramasse-la.', 'Il en faut 70 sur 79.'], c: [['Ouvrir WAiNK', 'Croix haut, puis R1', 'Croix haut, puis RB']] },
   stylemag: { t: 'Magazines de style', s: ['Scanne le magazine avec WAiNK. Le regarder ne suffit pas.', 'Le compteur ne bouge pas ? Tu l\'avais déjà.'], c: [['Ouvrir WAiNK', 'Croix haut, puis R1', 'Croix haut, puis RB']] },
   watch: { t: 'Montres de luxe', s: ['Ramasse-la : elle compte avec Jason comme avec Lucia.'], a: ['Dans un repaire de gang, elle est souvent sur un meuble, pas dans le coffre-fort.', 'Les montres achetées en boutique ne comptent pas.'] },
@@ -81,9 +81,11 @@ const HELP = {
 /* sujets listés en plus des exigences */
 const EXTRA = ['time', 'fishing', 'bridge', 'knife', 'basejump'];
 /* défis du jeu qu'on peut faire au même endroit : clés de defis.js */
-const HELPDEF = { hoop: ['sp2', 'sp0', 'sp4', 'sp7'], golf: ['sp1', 'sp5', 'sp9'], pool: ['sp3', 'sp6', 'sp8'], cars: ['cr2', 'cr8', 'cr9'], weapon: ['cm2', 'cm4', 'cm7'], fishing: ['su1', 'su3', 'su5', 'su8'], range: ['su2', 'su6'], race: ['ve2', 've8'], store: ['cr1', 'cr6'], waink: ['ex0'], underwater: ['ex4', 'ex7'], kenton: ['ex6'], card: ['ex2'], animal: ['su4'], vehicle: ['ve0'] };
+const HELPDEF = { hoop: ['sp2', 'sp0', 'sp4', 'sp7'], golf: ['sp1', 'sp5', 'sp9'], pool: ['sp3', 'sp6', 'sp8'], cars: ['cr2', 'cr8', 'cr9'], weapon: ['cm2', 'cm4', 'cm7'], fishing: ['su1', 'su3', 'su5', 'su8'], range: ['su2', 'su6'], race: ['ve2', 've8'], store: ['cm1', 'cr1', 'cr6'], waink: ['ex0'], underwater: ['ex4', 'ex7'], kenton: ['ex6'], card: ['ex2'], animal: ['su4', 've7'], vehicle: ['ve0'] };
 /* parmi eux, ceux qu'on réussit pendant un arrêt ordinaire */
-const SURPLACE = { hoop: ['sp2', 'sp0'], store: ['cr1'] };
+const SURPLACE = { hoop: ['sp2', 'sp0', 'sp4'], store: ['cm1', 'cr1'] };
+/* zoo et océanarium : beaucoup d'espèces à étudier au même endroit, signalées aux arrêts tout proches */
+const FAUNE = [[16627, 15926], [16464, 18134]];
 /* gestes simples : l'aide quitte la fiche du lieu dès que le joueur en a réussi trois. Elle reste dans Suivi, « Méthodes et astuces » */
 const BASIC = ['card', 'magazine', 'stylemag', 'watch', 'flamingo', 'playlist', 'underwater', 'hoop', 'store', 'bridge', 'knife', 'stunt', 'basejump'];
 /* défis atteints d'après les coches de la carte : proposés, jamais cochés seuls */

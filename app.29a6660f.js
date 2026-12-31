@@ -41,7 +41,7 @@ let dirtyF = {}, dirtyM = {}, pushT = 0;
 /* une horloge remise à l'heure ne doit jamais faire gagner l'ancienne valeur */
 const newer = v => Math.max(now(), stamp(v || 0) + 1);
 function setVal(k, v) { S.m[k] = [v, newer(S.m[k])]; dirtyM[k] = 1; localSave(); later(); }
-const MOVED = [['hidden-package-071', 'cocaine-flamingo-075'], ['hidden-package-110', 'cocaine-flamingo-064'], ['hidden-package-155', 'hidden-package-137'], ['cocaine-flamingo-061', 'hidden-package-029'], ['cocaine-flamingo-022', 'cocaine-flamingo-020'], ['cocaine-flamingo-068', 'hidden-package-108'], ['cocaine-flamingo-016', 'cocaine-flamingo-001']];
+const MOVED = [['x-native-world-entity-2b83bbefe941027e', 'basketball-092'], ['hidden-package-071', 'cocaine-flamingo-075'], ['hidden-package-110', 'cocaine-flamingo-064'], ['hidden-package-155', 'hidden-package-137'], ['cocaine-flamingo-061', 'hidden-package-029'], ['cocaine-flamingo-022', 'cocaine-flamingo-020'], ['cocaine-flamingo-068', 'hidden-package-108'], ['cocaine-flamingo-016', 'cocaine-flamingo-001']];
 function setFound(id, on) { { const t = newer(S.f[id]); S.f[id] = on ? t : -t; } dirtyF[id] = 1; localSave(); later(); }
 const later = () => { clearTimeout(pushT); pushT = setTimeout(push, 900); };
 
@@ -119,7 +119,7 @@ function index(rows) {
     let s = null;
     if (p.r === 'card') s = p.g.split('|')[0]; else if (p.r === 'kenton') s = p.g.slice(2); else if (p.r === 'playlist') s = p.n.replace(/ \d$/, '');
     if (s) { p.set = s; const o = (SETP[p.r] = SETP[p.r] || {}); (o[s] = o[s] || []).push(p); }
-    if (p.r === 'kenton' || p.r === 'playlist') p.g = '';
+    if (p.r === 'kenton') p.g = ''; else if (p.r === 'playlist') p.g = p.n.startsWith('The Vault') ? 'vault' : ''; // The Vault : une affiche suffit
   });
 }
 let GF = {}; // groupes déjà trouvés
@@ -134,6 +134,8 @@ function setInfo(r, s) {
 const setsOf = r => Object.keys(r === 'card' ? CARDSETS : SETP[r] || {}).map(s => setInfo(r, s));
 /* méditations : 8 lieux comptent double, la première séance et l'ascension comptent pour 1 */
 const unit = (p, q) => p.id === 'race-031' ? 0 : p.r === 'meditation' && (p.g || p.id === LAST) ? 1 : q.u || 1;
+/* ce qu'un arrêt apporte encore : un départ de courses en compte plusieurs */
+const units = (p, q) => leftOf(p.id).reduce((a, i) => a + unit(BY[i], q), 0);
 const LAST = 'meditation-010', LEARN = 'meditation-011', DUO = [['mj:', 'Jason'], ['ml:', 'Lucia']];
 /* lieu à faire avec Jason et avec Lucia : une séance déjà faite sur les deux */
 const isDuo = p => p.k === 'meditation' && !p.g && p.id !== LAST;
@@ -161,7 +163,7 @@ function already(L) {
   const old = {}; let ids = [];
   for (const i of L) for (const id of leftOf(i)) if (extra(id)) { const k = BY[id].r, n = count(RQ[k]); if (!(k in old)) old[k] = +val('x:' + k, 0); setFound(id, true); setCount(RQ[k], n); if (val('sk:' + id, 0)) setVal('sk:' + id, 0); ids.push(id); }
   if (!ids.length) return;
-  toast('Déjà fait, total inchangé', () => { for (const id of ids) setFound(id, false); for (const k in old) setVal('x:' + k, old[k]); refresh(); });
+  toast('Déjà fait, total inchangé', () => { for (const id of ids) setFound(id, false); for (const k in old) setVal('x:' + k, old[k]); if (FILL && FILL.to === R) { R = FILL.from; saveRoute(); } FILL = null; refresh(); });
 }
 /* un trophée obtenu prouve son compteur (100 scans, 5 chambres fortes) ; les trophées dont la règle ne donne pas un nombre exact sont laissés */
 function prove(t) {
@@ -182,7 +184,7 @@ function compute() {
 /* ---------- trophées : TD = obtenus. Un trophée se coche à la main, ou se déduit de la progression ---------- */
 let TD = {}, TN = 0; const ALL = TROPHY.length + 1;
 /* tn:<trophée> = nombre d'étapes lu sur la console, quand on ne sait pas lesquelles */
-const partsOf = t => Math.max(+val('tn:' + t.k, 0) || 0, Object.keys(t.parts || {}).filter(k => val('tp:' + t.k + ':' + k, 0)).length);
+const partsOf = t => Math.max(+val('tn:' + t.k, 0) || 0, Object.keys(t.parts || {}).filter(k => val('tp:' + t.k + ':' + k, 0) && !(t.doubt || '').includes(k)).length);
 const medPs = () => (REQP.meditation || []).filter(p => !p.g && !has(p.id));
 const medLeft = () => medPs().length;
 /* lieux en plein air ouverts ? med1 = 'oui' ou 'non' selon ce que le joueur voit dans le jeu, '?' s'il ne sait pas */
@@ -191,7 +193,7 @@ const medMissed = () => +val('ch', 0) > 1 && val('med1', '') === 'non' && !medSu
 const medOpen = () => medSure() || +val('ch', 0) > 1 && !medMissed();
 const tAuto = t => t.c === 'h' ? +val('ch', 0) >= t.ch : t.k === 'road' ? TOTAL >= 99.95 : t.k === 'pma' ? !medLeft() || CNT.meditation >= 18 && +val('x:meditation', 0) > 0 : t.q ? Object.keys(t.q).every(k => CNT[k] >= t.q[k]) : t.need ? partsOf(t) >= t.need : false;
 function trophies() {
-  TD = {}; TN = 0;
+  TD = {}; TN = 0; SPARE = null;
   for (const t of TROPHY) if (val('t:' + t.k, 0) || BY['trophy-' + t.k] && has('trophy-' + t.k) || tAuto(t)) { TD[t.k] = 1; TN++; }
   if (TN === TROPHY.length) TN = ALL; // le platine tombe seul après les 54 autres
   CNT.trophy = TROPHY.filter(t => t.go && TD[t.k]).length;
@@ -209,6 +211,14 @@ function useful(p) {
   const q = RQ[p.r];
   return !!q && q.k !== 'trophy' && (CNT[q.k] < q.n || p.k === 'bank' && p.fl & 1 && CNT.vault < 8);
 }
+/* utile en théorie, mais de trop pour ce joueur : séries au-delà du nombre demandé (on garde les plus avancées), et stands de tir en plus de l'arrêt unique de chaque champ */
+let SPARE = null;
+const spare = p => {
+  if (p.k === 'range') return p.id !== 'shooting-range-004' && p.id !== 'shooting-range-014';
+  if (p.r !== 'card' && p.r !== 'kenton' || !p.set) return false;
+  if (!SPARE) { SPARE = new Set(); for (const c of candidates(['card', 'kenton'], 'car').C) SPARE.add(BY[c.id].r + BY[c.id].set); }
+  return !SPARE.has(p.r + p.set);
+};
 /* premier et dernier chapitres où un lieu est accessible */
 const span = p => {
   const w = WINDOW[p.id] || [1, 6], t = !isRep(p.k) && TR[trophyOf(p)], q = RQ[p.r] || {};
@@ -272,7 +282,7 @@ function stepOf(p) {
     if (p.k === 'randy' || p.k === 'kittylab') { const a = PINS.filter(x => x.k === p.k); return [a.filter(x => has(x.id)).length, p.k === 'kittylab' ? 15 : a.length, 'Trophée « ' + t.n + ' »', p.k === 'randy' ? 'Termine aussi les missions de Randy.' : 'Vers le 15e, Tyrone appelle Jason pour la dernière mission.']; }
   }
   if (!q || q.k === 'trophy') return null;
-  if (p.set && q.sets) { const s = setInfo(q.k, p.set); return [s.got, s.tot, p.set, CNT[q.k] + '/' + q.n + ' ' + q.t.toLowerCase()]; }
+  if (p.set && q.sets) { const s = setInfo(q.k, p.set); return [s.got, s.tot, SETFR[p.set] || p.set, CNT[q.k] + '/' + q.n + ' ' + q.t.toLowerCase()]; }
   const g = TROPHY.find(t => t.q && t.q[q.k] && !TD[t.k]);
   return g ? [CNT[q.k], g.q[q.k], 'Trophée « ' + g.n + ' »', g.q[q.k] > 1 ? 'Le trophée arrive à la fin.' : ''] : [CNT[q.k], q.n, q.t, ''];
 }
@@ -325,7 +335,7 @@ function candidates(keys, mode) {
     /* un lieu passé ou non confirmé laisse la place à un autre, sauf s'il est indispensable au compte */
     const sure = ps.filter(p => !shaky(p)); if (sure.length < ps.length && sure.reduce((a, p) => a + unit(p, q), 0) >= left) ps = sure;
     Q[k] = left;
-    if (k === 'race' || k === 'drone') { const G = {}; for (const p of ps) G[repOf(p.id)] = (G[repOf(p.id)] || 0) + 1; ps = ps.filter(p => !GRP[p.id]).concat(Object.keys(G).filter(i => GRP[i]).map(i => BY[i])); for (const p of ps) C.push(cand(p, q, k, v * (G[p.id] || 1), G[p.id] || 1)); continue; }
+    if (k === 'race' || k === 'drone') { const G = {}; for (const p of ps) G[repOf(p.id)] = (G[repOf(p.id)] || 0) + unit(p, q); ps = ps.filter(p => !GRP[p.id]).concat(Object.keys(G).filter(i => GRP[i]).map(i => BY[i])); for (const p of ps) C.push(cand(p, q, k, v * (G[p.id] || 1), G[p.id] || 1)); continue; }
     for (const p of ps) C.push(cand(p, q, k, v * unit(p, q) * (shaky(p) ? .6 : 1), unit(p, q)));
   }
   lastOf(C); return { C, Q, shut };
@@ -461,13 +471,15 @@ async function makeRoute() {
       r = !C.length ? { ids: [], legs: [] } : await solve({ start: [first.x, first.y], mode, cand: C, quotas: Q, budget: 0, tour, main, must: musts() }, tick);
       r = { ids: [first.id, ...r.ids], legs: [...l, ...r.legs] };
     } else r = await solve({ start: [st.x, st.y], mode, cand: C, quotas: Q, budget: 0, tour, main, must: musts() }, tick);
-    if (tok === routeN && r.ids.some(i => wet(BY[i]))) { const ids = dives(r.ids, { x: st.x, y: st.y }); r = { ids, legs: await legsOf(ids, mode, [st.x, st.y]) }; }
+    if (tok === routeN && r.ids.some(i => wet(BY[i]))) { // le plus court des deux, passages par la bouteille compris
+      const len = o => o.legs.reduce((a, l) => a + l.t, 0), A = { ids: r.ids }, B = { ids: dives(r.ids, { x: st.x, y: st.y }) }; for (const o of [A, B]) o.legs = await legsOf(o.ids, mode, [st.x, st.y]); r = len(A) < len(B) ? A : B;
+    }
     if (tok === routeN && !first && r.ids.length > 1) {
       const sum = (I, L) => I.reduce((a, i, k) => a + L[k].t, 0), was = sum(r.ids, r.legs);
       for (const c of [C, []]) { // sinon, on se contente de regrouper
         const t = tidy(r.ids, c, Q); if (t.join() === r.ids.join()) break;
         const l = await legsOf(t, mode, [st.x, st.y]), n = t.filter(i => !r.ids.includes(i)).length;
-        if (sum(t, l) <= was * 1.01 + 60 * n + 60) { r = { ids: t, legs: l }; break; }
+        if (sum(t, l) <= was * 1.002 + 30 * n + 60) { r = { ids: t, legs: l }; break; }
       }
     }
     /* un terrain commencé se finit : les paniers voisins restés dehors rejoignent l'arrêt */
@@ -483,7 +495,7 @@ async function makeRoute() {
     if (tok !== routeN) { busyR = false; return refresh(); }
     if (!r.ids.length) toast('Aucun chemin trouvé depuis ce départ. Choisis un autre point.');
     else {
-      R = { rv: RV, ch: String(val('ch', '')), ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(only ? { only } : {}), hold: held(mode), ...(!only && catOf(what) ? { cat: catOf(what)[0] } : {}), way: main ? r.ids.filter(i => !main.includes(i) && (!first || i !== first.id)) : null };
+      R = { rv: RV, z: 1, ch: String(val('ch', '')), ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(only ? { only } : {}), hold: held(mode), ...(!only && catOf(what) ? { cat: catOf(what)[0] } : {}), way: main ? r.ids.filter(i => !main.includes(i) && (!first || i !== first.id)) : null };
       ONLY = null; shown = SHOWN; $('body').scrollTop = 0; saveRoute(); fitRoute(); if (!wide()) pos('mid');
     }
   } catch (e) { toast('Le calcul a échoué. Réessaie avec moins d\'objectifs.'); }
@@ -499,10 +511,10 @@ async function traceOne(k) {
 /* repartir du dernier arrêt fait */
 function lastStart(o) { let l = null; o.ids.forEach(i => { if (full(i) && (!l || S.f[i] > S.f[l])) l = i; }); if (l) setStart([BY[l].x, BY[l].y, BY[l].n]); }
 /* version du calcul : un trajet gardé d'avant propose d'être refait. À augmenter quand les règles changent */
-const RV = 8;
+const RV = 9;
 /* un trajet lancé depuis Vêtements (magasins des pièces, ou « Y aller ») vit dans cet onglet, jamais dans Suivi */
 const home0 = () => R && (R.buy || R.tb) ? 'fit' : 'track';
-const packR = R => R ? { rv: R.rv || 0, ...(R.ch ? { ch: R.ch } : {}), ...(R.prev ? { prev: packR(R.prev) } : {}), ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.only ? { only: R.only } : {}), ...(R.cat ? { cat: R.cat } : {}), ...(R.way ? { way: R.way } : {}), ...(R.hold ? { hold: R.hold } : {}), ...(R.tb ? { tb: 1 } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null, saveRoute = () => setVal('route', packR(R));
+const packR = R => R ? { rv: R.rv || 0, ...(R.z ? { z: 1 } : {}), ...(R.ch ? { ch: R.ch } : {}), ...(R.prev ? { prev: packR(R.prev) } : {}), ids: R.ids, mode: R.mode, start: R.start, skip: Object.keys(R.skip), ...(R.at ? { at: R.at } : {}), ...(R.only ? { only: R.only } : {}), ...(R.cat ? { cat: R.cat } : {}), ...(R.way ? { way: R.way } : {}), ...(R.hold ? { hold: R.hold } : {}), ...(R.tb ? { tb: 1 } : {}), ...(R.buy ? { buy: R.buy, fit: R.fit } : {}) } : null, saveRoute = () => setVal('route', packR(R));
 let routeAt = 0;
 /* tronçons d'un ordre déjà fixé. at = [rang, x, y, nom] : nouveau départ choisi en cours de route, avant l'arrêt de ce rang */
 async function legsOf(ids, mode, start, at) {
@@ -537,7 +549,7 @@ async function reorder(from, back, keep) {
     if (tok !== routeN || R !== cur) return;
     const ids = [...done, ...K, ...o.ids, ...left.filter(i => !o.ids.includes(i)), ...off], at = from ? [done.length, from.x, from.y, from.n] : null, legs = await legsOf(ids, cur.mode, cur.start, at);
     if (tok !== routeN || R !== cur) return;
-    R = { ...cur, ids, legs, at }; lateR = false; saveRoute(); refresh();
+    R = { ...cur, z: 1, ids, legs, at }; lateR = false; saveRoute(); refresh();
     const n = nextI(); if (n >= 0 && map && ready && !wide() && !FP) focusLeg(n);
     if (back) toast(from ? 'Suite recalculée depuis ' + from.n : keep ? 'Arrêt passé' : 'Suite recalculée depuis ta position', () => { R = cur; back(); saveRoute(); refresh(); });
   } catch (e) { if (tok === routeN) toast('La suite n\'a pas pu être recalculée. Touche « Repartir d\'ici ».'); }
@@ -554,8 +566,8 @@ async function restoreRoute() {
   try {
     const ids = collapse(ps.map(p => p.id)), at = ids.length === v.ids.length && v.at || null, legs = await legsOf(ids, v.mode, v.start, at);
     if (tok !== routeN) return;
-    R = { ...(v.tb ? { tb: 1 } : {}), ...(v.only ? { only: v.only } : {}), ...(v.cat ? { cat: v.cat } : {}), rv: v.rv, ...(v.ch ? { ch: v.ch } : {}), ...(v.prev && !v.prev.prev ? { prev: { ...v.prev, skip: Object.fromEntries((v.prev.skip || []).map(i => [i, 1])) } } : {}), ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), hold: v.hold ? collapse(v.hold) : held(v.mode), way: v.way && collapse(v.way).filter(i => ids.includes(i)), buy: v.buy, fit: v.fit };
-    refresh(); if (mixed()) await reorder();
+    R = { ...(v.tb ? { tb: 1 } : {}), ...(v.only ? { only: v.only } : {}), ...(v.cat ? { cat: v.cat } : {}), rv: v.rv, ...(v.z ? { z: 1 } : {}), ...(v.ch ? { ch: v.ch } : {}), ...(v.prev && !v.prev.prev ? { prev: { ...v.prev, skip: Object.fromEntries((v.prev.skip || []).map(i => [i, 1])) } } : {}), ids, legs, at, mode: v.mode, start: v.start, skip: Object.fromEntries((v.skip || []).map(i => [i, 1])), hold: v.hold ? collapse(v.hold) : held(v.mode), way: v.way && collapse(v.way).filter(i => ids.includes(i)), buy: v.buy, fit: v.fit };
+    refresh(); if (mixed() || !v.z && !v.buy && ids.length > 3) await reorder(); // z : ordre « un coin après l'autre » ; un trajet d'avant est remis dans cet ordre, mêmes arrêts
   } catch (e) {}
 }
 /* objectifs à condition : absents du trajet tant qu'ils sont fermés, ajoutés seuls dès qu'ils s'ouvrent, retirés si on décoche ce qui les ouvrait */
@@ -565,7 +577,7 @@ const held = mode => GATED().filter(p => waitOf(p, mode)).map(p => p.id);
 function room(p, ids) {
   if (p.id === LAST) return !TD.pma;
   const q = RQ[p.r], ch = +val('ch', 0) || 6, [a, b] = span(p), plan = ids.map(i => BY[i]).filter(o => o.r === p.r && !full(o.id)); if (ch < a || ch > b) return false;
-  return q.sets ? plan.some(o => o.set === p.set) || new Set(plan.map(o => o.set)).size + CNT[p.r] < q.n : plan.length + CNT[p.r] < q.n;
+  return q.sets ? plan.some(o => o.set === p.set) || new Set(plan.map(o => o.set)).size + CNT[p.r] < q.n : plan.reduce((a, o) => a + units(o, q), 0) + CNT[p.r] < q.n;
 }
 async function gates() {
   if (!R || R.buy || !R.hold || busyR || !roadsData) return;
@@ -638,7 +650,7 @@ const SHORT = { card: 'Carte', watch: 'Montre', magazine: 'Magazine', waink: 'Sc
 const hereLeft = id => hereOf(id).filter(i => !doneStop(i));
 
 /* l'histoire a avancé, ou des totaux saisis rendent des arrêts inutiles : le trajet se propose à refaire */
-const extraN = () => { const N = {}; for (const i of R.ids) { const p = BY[i], q = RQ[p.r]; if (q && !q.sets && !doneStop(i) && !['trophy', 'meditation', 'bank', 'range', 'game'].includes(q.k)) N[q.k] = (N[q.k] || 0) + unit(p, q); } return Object.keys(N).reduce((a, k) => a + Math.max(0, N[k] - Math.max(0, RQ[k].n - CNT[k])), 0); };
+const extraN = () => { const N = {}; for (const i of R.ids) { const p = BY[i], q = RQ[p.r]; if (q && !q.sets && !doneStop(i) && !['trophy', 'meditation', 'bank', 'range', 'game'].includes(q.k)) N[q.k] = (N[q.k] || 0) + units(p, q); } return Object.keys(N).reduce((a, k) => a + Math.max(0, N[k] - Math.max(0, RQ[k].n - CNT[k])), 0); };
 const moved = () => !!R.ch && R.ch !== String(val('ch', '')) || extraN() > 4;
 const old2 = n => n >= 0 && !R.buy && R.ids.length > 1 && ((R.rv || 0) < RV || moved());
 function drawRoute() {
@@ -685,9 +697,11 @@ function drawNext() {
   const b = $('nextbar'), i = nextI();
   if (i < 0 || tab !== home0() || sel && hereOf(R.ids[i]).includes(sel) && !wide()) { b.hidden = true; return; } // la fiche ouverte dit déjà tout de cet arrêt
   const p = BY[R.ids[i]], st = stepOf(p), H = hereLeft(p.id), l = R.legs[same().h[i]], multi = H.length > 1, dive = hereOf(p.id).some(x => tankStop(R.ids, R.ids.indexOf(x))) ? tankBtn(H) : '';
+  /* fait avant d'avoir la carte : à dire ici aussi, sinon « Fait » ajoute un au total */
+  const pile = h => H.some(extra) ? `<span class="dbl">${h}<button type="button" class="mini" data-old="${p.id}">Déjà fait</button></span>` : h;
   b.hidden = false;
-  b.innerHTML = multi ? `<button type="button" class="go" data-pin="${p.id}"><span class="nh"><b>${same().num[i]}. <em>${H.length} objectifs ici</em></b><small>${dist(l.m).replace(' ', '\u00a0')}${LABELS.length ? ' · ' + esc(where(p).a) : ''}</small></span></button><button type="button" class="btn sq" data-find="${p.id}" aria-label="Trouver le point">${ico('aim')}</button><button type="button" class="btn hot" data-here="${p.id}">Tout fait</button>${dive}${hereList(hereOf(p.id), 1)}`
-    : `<button type="button" class="go" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${same().num[i]}. ${esc(nom(p))}</b><small>${esc(KIND[p.k][0])} · ${dist(l.m).replace(' ', '\u00a0')}${st ? ` · <b class="fr">${frac(st)}</b>` : ''}${LABELS.length ? '<br>' + esc(where(p).a) : ''}${LINK[p.id] && !TD[LINK[p.id]] ? '<br><b class="fr">Trophée : ' + esc(TR[LINK[p.id]].n) + '</b>' : ''}</small></span></button><button type="button" class="btn sq" data-find="${p.id}" aria-label="Trouver le point">${ico('aim')}</button><button type="button" class="btn hot" data-tick="${p.id}">${leftOf(p.id).length > 1 ? 'Cocher' : 'Fait'}</button>${dive}${hint(p) ? `<p class="how${loot(p) ? ' loot' : ''}">${say(p, hint(p))}</p>` : ''}`;
+  b.innerHTML = multi ? `<button type="button" class="go" data-pin="${p.id}"><span class="nh"><b>${same().num[i]}. <em>${H.length} objectifs ici</em></b><small>${dist(l.m).replace(' ', '\u00a0')}${LABELS.length ? ' · ' + esc(where(p).a) : ''}</small></span></button><button type="button" class="btn sq" data-find="${p.id}" aria-label="Trouver le point">${ico('aim')}</button>${pile(`<button type="button" class="btn hot" data-here="${p.id}">Tout fait</button>`)}${dive}${hereList(hereOf(p.id), 1)}`
+    : `<button type="button" class="go" data-pin="${p.id}"><span class="dot" style="background:${KIND[p.k][1]}">${ico(p.k)}</span><span><b>${same().num[i]}. ${esc(nom(p))}</b><small>${esc(KIND[p.k][0])} · ${dist(l.m).replace(' ', '\u00a0')}${st ? ` · <b class="fr">${frac(st)}</b>` : ''}${LABELS.length ? '<br>' + esc(where(p).a) : ''}${LINK[p.id] && !TD[LINK[p.id]] ? '<br><b class="fr">Trophée : ' + esc(TR[LINK[p.id]].n) + '</b>' : ''}</small></span></button><button type="button" class="btn sq" data-find="${p.id}" aria-label="Trouver le point">${ico('aim')}</button>${pile(`<button type="button" class="btn hot" data-tick="${p.id}">${leftOf(p.id).length > 1 ? 'Cocher' : 'Fait'}</button>`)}${dive}${hint(p) ? `<p class="how${loot(p) ? ' loot' : ''}">${say(p, hint(p))}</p>` : ''}`;
 }
 
 /* ---------- suivi ---------- */
@@ -736,7 +750,7 @@ const helpBtn = (k, t, n, at) => k ? `<button type="button" class="btn${t === 'g
 const known = k => BASIC.includes(k) && ((RQ[k] ? CNT[k] >= 3 : 0) || PINS.filter(p => helpOf(p) === k && has(p.id)).length >= 3);
 /* geste connu, mais un défi se fait sur place et reste à cocher */
 const onSpot = k => CNT.challenge < 70 && (SURPLACE[k] || []).some(d => !val('df:' + d, 0));
-const helpsOf = H => { const K = [...new Set(H.map(i => helpOf(BY[i])))].filter(k => k && (!known(k) || onSpot(k))); return K.map(k => helpBtn(k, '', known(k) ? 'Défi à faire ici' : K.length > 1 ? esc(helpT(k)) : '', H.filter(i => FIND[BY[i].k] && BY[i].d && helpOf(BY[i]) === k).join(' '))).join(''); };
+const helpsOf = H => { const K = [...new Set(H.map(i => helpOf(BY[i])))].filter(k => k && (!known(k) || onSpot(k))); return K.map(k => helpBtn(k, '', known(k) ? 'Défi à faire ici' : K.length > 1 ? esc(helpT(k)) : '', H.filter(i => FIND[BY[i].k] && BY[i].d && helpOf(BY[i]) === k).join(' '))).join('') + (CNT.animal < RQ.animal.n && H.some(i => FAUNE.some(f => Math.hypot(BY[i].x - f[0], BY[i].y - f[1]) < 150)) ? helpBtn('animal', '', 'Animaux à étudier ici · ' + CNT.animal + '/' + RQ.animal.n, '') : ''); };
 /* une ligne de défi, avec sa coche : la même dans Suivi et dans les fiches */
 const dfRow = d => `<div class="df"><span><b>${esc(d[1])}</b><small>${esc(d[2])}${d[3] ? ' <i>Difficile, à laisser pour la fin.</i>' : ''}</small></span><button type="button" class="tick" data-df="${d[0]}" aria-pressed="${!!val('df:' + d[0], 0)}" aria-label="${esc(d[1])}, réussi">${ico('check')}</button></div>`;
 /* défis que tes coches suffisent sans doute à valider : à confirmer dans le jeu */
@@ -837,7 +851,7 @@ function tRow(t) {
 function tMore(t) {
   const pin = BY['trophy-' + t.k] || t.at && BY[t.at[0]], q = t.q && RQ[t.of || Object.keys(t.q)[0]];
   let h = '<div class="more">';
-  if (t.parts) h += `${val('tn:' + t.k, 0) && !Object.keys(t.parts).some(k => val('tp:' + t.k + ':' + k, 0)) ? `<p class="mute">Ta console en compte ${val('tn:' + t.k, 0)}, sans dire lesquel${t.k === 'boxes' ? 's' : 'le' + 's'}. Coche ce que tu as déjà.</p>` : ''}<div class="sets">${Object.keys(t.parts).filter(k => !hid() || !val('tp:' + t.k + ':' + k, 0)).map(k => { const at = (PLACE[t.k] || {})[k]; return `<div>${at && BY[at] ? `<button type="button" class="see" data-pin="${at}">${ico('pin')}<span>${esc(t.parts[k])}${t.how && t.how[k] ? `<small>${esc(t.how[k])}</small>` : ''}</span></button>` : `<span>${esc(t.parts[k])}${t.how && t.how[k] ? `<small>${esc(t.how[k])}</small>` : ''}</span>`}<button type="button" class="tick" data-part="${t.k}:${k}" aria-pressed="${!!val('tp:' + t.k + ':' + k, 0)}" aria-label="${esc(t.parts[k])}, fait">${ico('check')}</button></div>`; }).join('')}</div>`;
+  if (t.parts) h += `${val('tn:' + t.k, 0) > Object.keys(t.parts).filter(k => val('tp:' + t.k + ':' + k, 0) && !(t.doubt || '').includes(k)).length ? `<p class="mute">Ta console en compte ${val('tn:' + t.k, 0)}, sans dire lesquel${t.k === 'boxes' ? 's' : 'le' + 's'}. Coche ce que tu as déjà.</p>` : ''}<div class="sets">${Object.keys(t.parts).filter(k => !hid() || !val('tp:' + t.k + ':' + k, 0)).map(k => { const at = (PLACE[t.k] || {})[k]; return `<div>${at && BY[at] ? `<button type="button" class="see" data-pin="${at}">${ico('pin')}<span>${esc(t.parts[k])}${t.how && t.how[k] ? `<small>${esc(t.how[k])}</small>` : ''}</span></button>` : `<span>${esc(t.parts[k])}${t.how && t.how[k] ? `<small>${esc(t.how[k])}</small>` : ''}</span>`}<button type="button" class="tick" data-part="${t.k}:${k}" aria-pressed="${!!val('tp:' + t.k + ':' + k, 0)}" aria-label="${esc(t.parts[k])}, fait">${ico('check')}</button></div>`; }).join('')}</div>`;
   if (t.k === 'kenton') h += `<div class="sets">${setsOf('kenton').filter(s => !hid() || !s.ok).map(s => { const p = (SETP.kenton[s.s] || []).find(p => !has(p.id)) || SETP.kenton[s.s][0]; return `<div><button type="button" class="see" data-pin="${p.id}">${ico('pin')}<span>${esc(s.s)}</span></button><em>${s.seen}/${s.tot}</em></div>`; }).join('')}</div>`;
   if (t.k === 'deck' && !TD.deck) h += `<div class="sets">${setsOf('card').filter(s => !hid() || !s.ok).sort((a, b) => (a.tot - a.seen) - (b.tot - b.seen)).map(s => `<div><span>${esc(SETFR[s.s] || s.s)}</span><em>${s.seen}/${s.tot}</em></div>`).join('')}</div>`;
   { const L = TD[t.k] ? [] : spots(t); if (L.length) h += `<p class="mute">${L.length > 1 ? 'Les ' + L.length + ' lieux possibles restants' : 'Le dernier lieu'}. Touche un nom pour le voir sur la carte.</p><div class="sets">${L.map(p => `<div><button type="button" class="see" data-pin="${p.id}">${ico('pin')}<span>${esc(nom(p))}${LABELS.length ? `<small>${esc(where(p).a)}</small>` : ''}</span></button><button type="button" class="tick" data-tick="${p.id}" aria-pressed="false" aria-label="${esc(nom(p))}, fait">${ico('check')}</button></div>`).join('')}</div>`; }
@@ -969,7 +983,7 @@ async function goTo(id) {
     if (tok === routeN && r.ids.length) {
       if (has(id)) setFound(id, false);
       const keep = old && (old.prev || old), live = keep && !keep.buy && keep.ids.some(i => !full(i) && !(keep.skip || {})[i] && i !== id);
-      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(live ? { prev: keep } : {}), ...(tab === 'fit' ? { tb: 1 } : {}) };
+      R = { rv: RV, z: 1, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(live ? { prev: keep } : {}), ...(tab === 'fit' ? { tb: 1 } : {}) };
       saveRoute(); busyR = false; closeCard(); go('route'); if (!wide()) pos('peek'); map.stop(); fitRoute();
       return toast('Trajet depuis ' + st.n, old ? () => { R = old; saveRoute(); refresh(); fitRoute(); } : null);
     }
@@ -987,7 +1001,7 @@ async function traceFit() {
     if (tok === routeN && r.ids.length) {
       for (const id of r.ids) if (has(id)) setFound(id, false);
       const keep = R && (R.buy || R.tb ? R.prev : R), live = keep && keep.ids.some(i => !full(i) && !(keep.skip || {})[i]);
-      R = { rv: RV, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(live ? { prev: keep.prev || keep } : {}), fit: fitId, buy: Object.fromEntries(r.ids.map(i => [i, own[i]])) };
+      R = { rv: RV, z: 1, ids: r.ids, legs: r.legs, mode, start: [st.x, st.y, st.n], skip: {}, ...(live ? { prev: keep.prev || keep } : {}), fit: fitId, buy: Object.fromEntries(r.ids.map(i => [i, own[i]])) };
       shown = SHOWN; saveRoute(); busyR = false; go('route'); fitRoute(); if (!wide()) pos('mid'); return;
     }
     toast('Aucun chemin trouvé vers ces magasins.');
@@ -1136,7 +1150,7 @@ function drawCard() {
   const H = hereOf(p.id);
   const st = !k[2].startsWith('Hors') && stepOf(p), tk = trophyOf(p), t = p.k !== 'arcade' && p.k !== 'meditation' && TR[tk], req = q && q.k !== 'trophy';
   const tail = req ? (CNT[q.k] >= q.n && !useful(p) && !has(p.id) ? 'Plus nécessaire : objectif « ' + q.t + ' » déjà atteint' : st ? '' : 'Sert au platine : ' + q.t + ' (' + q.w + ' % du 100 %)') : t || k[2] === 'Repères' ? '' : p.id.startsWith('vehicle-spawn') && CNT.vehicle < RQ.vehicle.n ? 'Modèles de véhicules scannés : ' + CNT.vehicle + '/' + RQ.vehicle.n : 'Ne sert pas au platine';
-  c.innerHTML = `<header>${OV ? mini(p) : dot(p.k)}<div><h2>${H.length > 1 ? H.length + ' objectifs ici' : esc(nom(p))}</h2><small class="kd"${H.length > 1 ? ' hidden' : ''}><i style="background:${k[1]}"></i>${esc(k[0])}${p.set && q && q.k !== 'playlist' ? ', ' + esc(p.set) : ''}</small>${OV ? `<p class="wh"><b>${esc(where(p).a)}</b>${where(p).b ? '<br>' + esc(where(p).b) : ''}</p>` : ''}</div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
+  c.innerHTML = `<header>${OV ? mini(p) : dot(p.k)}<div><h2>${H.length > 1 ? H.length + ' objectifs ici' : esc(nom(p))}</h2><small class="kd"${H.length > 1 ? ' hidden' : ''}><i style="background:${k[1]}"></i>${esc(k[0])}${p.set && q && q.k !== 'playlist' && !(st && q.sets) ? ', ' + esc(SETFR[p.set] || p.set) : ''}</small>${OV ? `<p class="wh"><b>${esc(where(p).a)}</b>${where(p).b ? '<br>' + esc(where(p).b) : ''}</p>` : ''}</div><button type="button" class="btn sq" id="cx" aria-label="Fermer">${ico('x')}</button></header>
 ${lockOf(p) ? `<p class="lock">${ico('lock')}<span>${esc(lockOf(p))}</span></p>` : ''}${st ? `<div class="step"><b class="fr">${frac(st)}</b><span><b>${esc(st[2])}</b>${st[3] ? `<small>${esc(st[3])}</small>` : ''}<span class="bar"><i style="width:${Math.min(100, st[0] / st[1] * 100)}%"></i></span></span></div>` : ''}${GRP[p.id] ? raceList(GRP[p.id]) : H.length > 1 ? hereList(H) : ''}${isDuo(p) ? `<div class="duo">${DUO.map(d => `<button type="button" data-duo="${d[0]}${p.id}" aria-pressed="${has(p.id) || !!val(d[0] + p.id, 0)}">${ico('check')}${d[1]}</button>`).join('')}</div>` : ''}${p.d && !GRP[p.id] && H.length < 2 ? `<p${loot(p) ? ' class="loot"' : ''}>${say(p, LINK[p.id] === 'sneak' && !TD.sneak ? SNEAK : p.d)}</p>` : ''}${tankBtn(H)}${p.fl & 32 && !has(p.id) ? '<p class="mute">Lieu signalé par des joueurs, que les autres relevés ne confirment pas : cherche dans les environs.</p>' : ''}${p.k === 'meditation' && !p.g && !has(p.id) && !medSure() && val('ch', '') !== '1' ? '<p><button type="button" class="link" data-ask="med">L\'option « Méditer » n\'apparaît pas ?</button></p>' : ''}${t ? `<p class="tline"><span class="dot" style="background:${GRADE[t.g][1]}">${ico('trophy')}</span><span><b>${esc(t.n)}</b><small>${esc(t.d)}</small>${TD[tk] ? '<small>Trophée obtenu</small>' : ''}</span></p>` : ''}${tail ? `<p class="mute" style="margin:0">${esc(tail)}${p.g && GF[p.g] && !has(p.id) ? '. Tu as déjà un double.' : ''}</p>` : ''}
 <div class="acts">${isRep(p.k) ? `<button type="button" class="btn hot" data-goto="${p.id}"${roadsData ? '' : ' disabled'}>Y aller</button>` : `<button type="button" class="btn ${full(p.id) ? '' : 'hot'}" ${H.length > 1 ? 'data-here' : 'data-tick'}="${p.id}" data-all="1">${H.every(full) ? 'Marquer non fait' : H.length > 1 || leftOf(p.id).length > 1 ? 'Tout est fait' : 'Fait'}</button>`}${full(p.id) ? '' : `<button type="button" class="btn" data-find="${p.id}">${ico('aim')}Trouver le point</button>`}${R && nextI() >= 0 && H.includes(R.ids[nextI()]) ? `<button type="button" class="btn" data-skip="${p.id}">${ico('skip')}Passer</button>` : ''}${H.some(extra) ? `<button type="button" class="btn" data-old="${p.id}">Déjà fait</button>` : ''}<button type="button" class="btn" data-from="${p.id}">Partir d'ici</button>${canAdd(p) ? `<button type="button" class="btn" data-add="${p.id}">${ico('route')}Ajouter au trajet</button>` : ''}${LINK[p.id] ? helpBtn('t-' + LINK[p.id]) : helpsOf(H)}</div>`;
 }
@@ -1168,10 +1182,10 @@ const closeCard = () => { const h = sel && !onMap(BY[sel]); sel = null; $('card'
 let toastT = 0, undo = null;
 /* pendant la recherche, le message passe sous le titre au lieu de le cacher */
 const underH = () => { const h = FP && $('find').querySelector('header'); $('toast').style.top = h ? h.offsetHeight + 8 + 'px' : ''; };
-function toast(t, fn) {
+function toast(t, fn, lab) {
   undo = fn || null; $('toast').classList.remove('win');
-  $('toast').innerHTML = `<span>${esc(t)}</span>${fn ? '<button type="button" id="undo">Annuler</button>' : ''}`;
-  $('toast').classList.toggle('low', !wide() && P === 'full'); $('toast').hidden = false; underH(); clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, fn ? 5000 : 4000);
+  $('toast').innerHTML = `<span>${esc(t)}</span>${fn ? `<button type="button" id="undo">${lab || 'Annuler'}</button>` : ''}`;
+  $('toast').classList.toggle('low', !wide() && P === 'full'); $('toast').hidden = false; underH(); clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, lab ? 12e3 : fn ? 5000 : 4000);
 }
 /* petite fête quand un trophée ou une exigence vient d'être terminé ; rien au chargement ni à la restauration d'une sauvegarde */
 let WON = null;
@@ -1314,7 +1328,26 @@ function stepFind(was) {
   closeFind(true);
 }
 function foundIt(id) { const was = R && R.ids.includes(id); if (leftOf(id).length > 1) return closeFind(); if (!full(id)) toggle(id); stepFind(was); }
+/* « Déjà fait » ne fait pas monter le total : le trajet reprend un autre lieu du même genre, là où il coûte le moins de détour */
+let FILL = null;
+async function refill(ks) {
+  const cur = R, tok = routeN, on = picked(); if (!R || R.buy || R.prev || R.way || busyR || !roadsData) return; const ids = R.ids.slice(), D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), n = nextI(); let add = 0;
+  for (const k of ks) {
+    const q = RQ[k]; if (!q || q.sets || !on.includes(k) || k === 'trophy' || k === 'meditation' || k === 'stunt' && R.mode === 'air') continue;
+    const { C, Q } = candidates([k], R.mode), G = new Set(ids.map(i => BY[i].g).filter(Boolean)); let miss = (Q[k] || 0) - ids.reduce((a, i) => a + (BY[i].r === k ? units(BY[i], q) : 0), 0);
+    while (miss > 0) {
+      const end = ids.length - (ids[ids.length - 1] === LAST ? 1 : 0); let best = null;
+      for (const c of C) { if (ids.includes(c.id) || c.g && G.has(c.g)) continue; const p = BY[c.id]; for (let j = n < 0 ? end : Math.min(end, n + 1); j <= end; j++) { const a = BY[ids[j - 1]], b = BY[ids[j]], d = (a ? D(a, p) : 0) + (b ? D(p, b) - (a ? D(a, b) : 0) : 0); if (!best || d < best.d) best = { d, j, c }; } }
+      if (!best) break; ids.splice(best.j, 0, best.c.id); if (best.c.g) G.add(best.c.g); miss -= best.c.w || 1; add++;
+    }
+  }
+  if (!add) return;
+  try { const legs = await legsOf(ids, cur.mode, cur.start, cur.at); if (R !== cur || tok !== routeN) return; R = { ...cur, ids, legs }; FILL = { from: cur, to: R }; saveRoute(); refresh(); } catch (e) {}
+}
 function oldIt(id) {
+  const ks = [...new Set(hereLeft(id).filter(i => leftOf(i).some(extra)).map(i => BY[i].r))]; const w = nextI(), off = R && !R.buy && w >= 0 && R.ids.includes(id) && !hereOf(R.ids[w]).includes(id); oldDo(id); refill(ks).then(() => off && reorder(null));
+}
+function oldDo(id) {
   if (FP !== id) { const q = quick(sel === id), was = nextI(); already(hereLeft(id)); if (sel === id) closeCard(); refresh(); return nextI() !== was ? goNext(q) : undefined; }
   const L = FG.length > 1 ? FG.slice() : [id]; already(L); refresh(); const left = L.filter(i => !doneStop(i));
   if (left.length && FG.length > 1) return openFind(left[0], true);
@@ -1515,7 +1548,12 @@ document.addEventListener('click', async e => {
   if (d.ans) { const [k, v] = d.ans.split(':'); closeHelp(); setVal(k === 'ch' ? 'ch' : 'med1', v); refresh(); return askGo ? makeRoute() : k === 'med' ? toast(v === 'non' ? 'Commence par « Apprendre à méditer ensemble » : il est maintenant sur la carte.' : 'C\'est noté. Place-toi à l\'endroit exact décrit sur la fiche.') : undefined; }
   if (d.tro) { openT = openT === d.tro ? '' : d.tro; return drawTrack(); }
   if (d.got) return toggleT(d.got);
-  if (d.part) { const k = 'tp:' + d.part; setVal(k, val(k, 0) ? 0 : 1); return refresh(); }
+  if (d.part) {
+    const k = 'tp:' + d.part, [tk, one] = d.part.split(':'), t = TR[tk], N = +val('tn:' + tk, 0) || 0, sure = !(t.doubt || '').includes(one), was = partsOf(t), on = !val(k, 0); setVal(k, on ? 1 : 0);
+    /* le total de la console ne dit pas lesquels : une coche peut être l'un d'eux, ou un de plus */
+    if (on && sure && N && partsOf(t) === was) toast('Compté parmi tes ' + N + '.', () => { setVal('tn:' + tk, Math.min(t.need, N + 1)); refresh(); }, 'Non, en plus');
+    return refresh();
+  }
   if (d.where) {
     const t = TR[d.where], id = BY['trophy-' + t.k] ? 'trophy-' + t.k : t.at && t.at[0];
     go('map', { t: t.n, k: t.show || [BY[id].k] }); pos('peek'); return id && !(t.show && t.show[0] !== 'trophy') ? openPin(id, true) : fitAll();
@@ -1691,21 +1729,18 @@ function labelImgs(L) {
     const d = x.getImageData(0, 0, c.width, c.height); if (map.hasImage('l' + i)) map.updateImage('l' + i, d); else map.addImage('l' + i, d, { pixelRatio: r });
   });
 }
-let LABELS = [], lastPins = '', lastGz = '';
+let LABELS = [], lastPins = '';
 const src = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
 function paint() {
   if (!ready) return;
   const M = tab === 'map' && !FP, on = new Set(layersOn()), RT = M ? null : R, inR = RT ? new Set(RT.ids) : null, gray = p => !isRep(p.k) && full(p.id);
-  const vis = PINS.filter(p => inR && inR.has(p.id) || repOf(p.id) !== p.id ? false : isRep(p.k) ? false : p.id === sel || on.has(p.k) && (M ? inMap(p) && (!FOC || !FOC.r || p.r === FOC.r) : full(p.id) ? !!(p.r || trophyOf(p)) : (!R || p.r === 'gang') && useful(p)));
+  const vis = PINS.filter(p => inR && inR.has(p.id) || repOf(p.id) !== p.id ? false : isRep(p.k) ? false : p.id === sel || on.has(p.k) && (M ? inMap(p) && (!FOC || !FOC.r || p.r === FOC.r) : full(p.id) ? !!(p.r || trophyOf(p)) : (!R || p.r === 'gang') && useful(p) && !spare(p)));
   const key = (M ? 'M' : '') + vis.length + '|' + vis.reduce((a, p) => (a * 31 + p.i * 2 + (gray(p) ? 1 : 0)) % 1000000007, 7);
   const RP = PINS.filter(p => isRep(p.k) && on.has(p.k) && !(inR && inR.has(p.id)));
   src('reps', FC(M ? [] : RP.map(p => ({ type: 'Feature', properties: { i: p.i, m: 'r-' + p.k, o: REPS.includes(p.k) ? REPS.indexOf(p.k) : 9 }, geometry: { type: 'Point', coordinates: p.ll } }))));
   if (M) { vis.push(...RP); }
   const key2 = key + '|' + (M ? RP.length : '');
   if (key2 !== lastPins) { lastPins = key2; const g = map.getSource('pins'); if (g && !!g.workerOptions.cluster !== M) { g.setClusterOptions({ cluster: M, clusterRadius: 54 * 16, clusterMaxZoom: 6 }); } const nb = {}; for (const p of vis) nb[p.k] = (nb[p.k] || 0) + 1; /* vus de loin, les lieux rares passent devant */ src('pins', FC(vis.map(p => ({ type: 'Feature', properties: { i: p.i, o: nb[p.k] + (gray(p) ? 1e4 : 0), c: gray(p) ? '#9a8c9c' : KIND[p.k][1], m: (isRep(p.k) ? 'r-' : 'k-') + p.k + (gray(p) ? '-f' : '') }, geometry: { type: 'Point', coordinates: p.ll } })))); }
-  /* terrains des gangs en jaune, comme sur la carte du jeu */
-  const gz = PINS.filter(p => p.r === 'gang' && repOf(p.id) === p.id && (inR && inR.has(p.id) || vis.includes(p))), gk = gz.map(p => p.i + (full(p.id) ? 'f' : '')).join();
-  if (gk !== lastGz) { lastGz = gk; src('gz', FC(gz.map(p => ({ type: 'Feature', properties: { f: full(p.id) ? 1 : 0 }, geometry: { type: 'Point', coordinates: p.ll } })))); }
   const n = nextI(), L = [], N = [];
   if (RT) {
     R.legs.forEach((l, i) => { if (n >= 0 && i > n && doneStop(R.ids[i])) return; const c = []; for (let j = 0; j < l.p.length; j += 2) c.push(LL(l.p[j], l.p[j + 1]));
@@ -1943,7 +1978,7 @@ async function rebuild() {
   lostN = [...lostN.filter(t => now() - t < 6e5), now()]; LITE = 1;
   try { back = JSON.parse(localStorage[VIEW]); } catch (e) { back = null; }
   if (back && lostN.length > 1) { back.d = 0; if (is3d) toast('La vue 3D demande trop à cet appareil. Retour en 2D.'); }
-  const o = map; ready = false; is3d = false; D3.on = false; D3.h = null; startM = tankM = null; lastPins = lastGz = ''; want = 0; clearTimeout(sharpT); LOW = LOW0(false);
+  const o = map; ready = false; is3d = false; D3.on = false; D3.h = null; startM = tankM = null; lastPins = ''; want = 0; clearTimeout(sharpT); LOW = LOW0(false);
   if (back && !back.d) { setConf('3d', 0); const b = $('d3Btn'); b.textContent = '3D'; b.setAttribute('aria-pressed', false); b.setAttribute('aria-label', 'Vue 3D'); }
   try { o.remove(); } catch (e) {}
   $('map').innerHTML = '';
@@ -1964,14 +1999,13 @@ async function initMap(base) {
   const g = [[], [], [], [], [], []], n = roadsData.n;
   for (const [k, a, b, , p] of roadsData.e) { if (k === 4) continue; const c = [LL(n[2 * a], n[2 * a + 1])]; for (let i = 0; i < p.length; i += 2) c.push(LL(p[i], p[i + 1])); c.push(LL(n[2 * b], n[2 * b + 1])); g[k].push(c); }
   src0.road = { type: 'geojson', maxzoom: 11, tolerance: .4, data: FC(g.map((c, k) => ({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: c } }))) };
-  for (const k of ['pins', 'reps', 'route', 'stops', 'sel', 'acc', 'find', 'gz']) src0[k] = { type: 'geojson', data: FC([]), tolerance: .3 };
+  for (const k of ['pins', 'reps', 'route', 'stops', 'sel', 'acc', 'find']) src0[k] = { type: 'geojson', data: FC([]), tolerance: .3 };
   src0.lab = { type: 'geojson', data: FC([]) };
   const st = startPoint();
   map = new maplibregl.Map({
     container: 'map', attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, renderWorldCopies: false, fadeDuration: 0, maxTileCacheSize: 6, minZoom: 2.6, maxZoom: 11.4,
     pixelRatio: FULL, center: LL(st.x, st.y), zoom: 5.6,
     style: { version: 8, sources: src0, layers: [...layers(),
-      { id: 'gz', type: 'circle', source: 'gz', minzoom: 6, paint: { 'circle-pitch-alignment': 'map', 'circle-color': '#ffd23c', 'circle-opacity': ['match', ['get', 'f'], 1, .3, .62], 'circle-stroke-color': '#c98f00', 'circle-stroke-width': 1.5, 'circle-stroke-opacity': ['match', ['get', 'f'], 1, .4, .9], 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 6, 9, 8, 19, 12, 260] } },
       { id: 'rc', type: 'line', source: 'route', filter: ['!=', ['get', 'w'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': W(4, 4, 8, 9, 11, 16), 'line-opacity': ['match', ['get', 's'], 0, .25, 3, .4, .95] } },
       { id: 'rwc', type: 'line', source: 'route', filter: ['==', ['get', 'w'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': W(4, 3, 8, 7, 11, 13), 'line-opacity': ['match', ['get', 's'], 0, .2, .6] } },
       { id: 'rw', type: 'line', source: 'route', filter: ['==', ['get', 'w'], 1], layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 's'] }, paint: { 'line-color': ['match', ['get', 's'], 2, '#d81e64', 1, '#7a2f8f', 3, '#8d57a0', '#9a8c9c'], 'line-width': W(4, 2, 8, 4.5, 11, 8), 'line-dasharray': [.05, 1.7] } },
@@ -1996,7 +2030,7 @@ async function initMap(base) {
       { id: 'acc', type: 'symbol', source: 'acc', minzoom: 7.5, layout: { 'icon-image': ['get', 'm'], 'icon-anchor': 'top', 'icon-allow-overlap': true, 'icon-ignore-placement': true } },
     ] },
   });
-  if (location.hostname === 'localhost') { window.__m = map; window.__t = { openMe, pages, lines, BY, S, conf, lockOf, waitOf, LAST, pos, refresh, setFound, route: () => R, has, full, repOf, cnt: () => CNT, td: () => TD, cand: (k, m) => candidates(k, m), picked, tidy, here: hereOf, find: i => FIND[BY[i].k], open: openPin, wet, deep, dives, tankOf, tankStop, legsOf, search, apply: applyCode, stay0, setCount, RQ, helpsOf, openHelp, val, VQ, fresh, setVal, goTo, canAdd, packR, extraN, moved, make: () => makeRoute(), busy: () => busyR, hint, }; } // essais
+  if (location.hostname === 'localhost') { window.__m = map; window.__t = { openMe, pages, lines, BY, S, conf, lockOf, waitOf, LAST, pos, refresh, setFound, route: () => R, has, full, repOf, cnt: () => CNT, td: () => TD, cand: (k, m) => candidates(k, m), picked, tidy, here: hereOf, find: i => FIND[BY[i].k], open: openPin, wet, deep, dives, tankOf, tankStop, legsOf, search, apply: applyCode, stay0, setCount, RQ, helpsOf, openHelp, val, VQ, fresh, setVal, goTo, canAdd, packR, extraN, moved, make: () => makeRoute(), left: leftOf, old: oldIt, parts: k => partsOf(TR[k]), busy: () => busyR, hint, }; } // essais
   map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
   map.on('webglcontextlost', () => { if (!LOST) { LOST = now(); keepView(); if (!document.hidden) setTimeout(rebuild, 250); } });
   map.on('styleimagemissing', e => { const [a, n, c, l] = e.id.split('|'); if (l) multiBadge(e.id, c, n, l); else if (a === 'n') badge(e.id, c, n, c === '0'); else if (a === 'a') flag(e.id, n); else if (a === 'g') bulle(e.id, +n); });

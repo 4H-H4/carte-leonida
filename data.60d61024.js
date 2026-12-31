@@ -20,7 +20,7 @@ const REQ = [
   { k: 'magazine', c: 'Exploration', t: 'Magazines, livres et BD', w: 1, n: 30, tot: 34, s: 40, h: 'Un seul exemplaire de chaque titre suffit : cocher l\'un retire ses doubles de l\'itinéraire.' },
   { k: 'meditation', c: 'Exploration', t: 'Méditations', w: 1, n: 15, tot: 18, s: 240, u: 2, h: '8 lieux en plein air comptent double, une fois avec Jason et une fois avec Lucia. La séance chez Jason et l\'ascension comptent pour 1 chacune.' },
   { k: 'flamingo', c: 'Exploration', t: 'Flamants de blanche', w: 1, n: 100, tot: 125, s: 15, h: 'Bec noir et blanc. Ceux au bec jaune sont de simples décorations.' },
-  { k: 'playlist', c: 'Exploration', t: 'Playlists uniques', w: 1, n: 2, s: 25, sets: 'playlist', h: 'Scanne toutes les affiches de chaque playlist.' },
+  { k: 'playlist', c: 'Exploration', t: 'Playlists uniques', w: 1, n: 2, s: 25, sets: 'playlist', h: 'Les 4 affiches de La Perle, et une seule au Vault.' },
   { k: 'style', c: 'Exploration', t: 'Styles découverts', w: 1, n: 70, tot: 79, s: 45, h: '45 magazines à scanner et 34 montres à ramasser.' },
   { k: 'race', c: 'Activités', t: 'Courses gagnées', w: 1, n: 30, tot: 40, s: 240 },
   { k: 'medal', c: 'Activités', t: 'Défis de course en or', w: 1, n: 10, tot: 13, s: 200, h: 'Seule la médaille d\'or compte.' },

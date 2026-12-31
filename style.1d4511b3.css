@@ -251,3 +251,4 @@ h2.sec{margin-top:30px}
 .mego.fly{margin:20px 0 0}
 
 .loot{white-space:pre-line}#nextbar .loot b,.races .loot b,.grp .loot b{display:inline;font-size:inherit}#nextbar .how.loot{display:block;overflow-y:auto;max-height:26vh;-webkit-overflow-scrolling:touch}
+.dbl{flex:none;display:flex;flex-direction:column;gap:2px}.mini{min-height:36px;padding:0 6px;border:0;background:none;color:var(--mute);font:600 14px Outfit,sans-serif;white-space:nowrap}
